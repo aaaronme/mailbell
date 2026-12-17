@@ -58,7 +58,9 @@ export function DetailPage() {
         allCollapsed={collapseStore.hasCollapsed}
         onToggleAll={collapseStore.toggleAll}
       />
-      <ThreadView thread={thread} collapse={collapseStore} />
+      <article className="glass-panel reading-surface mx-3 my-1.5 min-w-0">
+        <ThreadView thread={thread} collapse={collapseStore} />
+      </article>
     </div>
   )
 }

@@ -7,6 +7,8 @@ import {
   MailCheckIcon,
   MailIcon,
   OctagonAlertIcon,
+  PanelLeftIcon,
+  SearchIcon,
   Trash2Icon,
   XIcon,
   type LucideIcon,
@@ -14,6 +16,7 @@ import {
 import { PageTitle } from '@/components/extra/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { parseThreadUrl } from '@/lib/api/gmail'
 import type { ThreadRow } from '@/lib/api/mailbox'
 import { CATEGORY_LABEL, SYSTEM_FOLDERS, type Category } from '@/lib/mail/folders'
 import { registrableDomain } from '@/lib/mail/identity'
@@ -60,6 +63,7 @@ export function ThreadList({
   onCheckedChange,
   searchRef,
   keptUnread,
+  onToggleSidebar,
 }: {
   actions: MailActions
   checked: Set<string>
@@ -67,10 +71,12 @@ export function ThreadList({
   searchRef: React.RefObject<HTMLInputElement | null>
   // The open thread the reader marked unread, which keeps its dot.
   keptUnread?: string
+  onToggleSidebar?: () => void
 }) {
   const search = route.useSearch()
   const navigate = useNavigate({ from: '/mail' })
   const { account, folder, cat, q, unread, thread } = search
+  const openThread = thread ? parseThreadUrl(thread) : null
   const { rows, hasNextPage, fetchNextPage, isFetchingNextPage, isPending, error, retryingAccounts } = useThreadList(search)
   const accounts = useAccounts().data
   const mailboxes = useMemo(
@@ -154,8 +160,8 @@ export function ThreadList({
   return (
     <div data-testid="thread-list" className="flex min-h-0 flex-1 flex-col">
       {targets.length > 0 ? (
-        <div className="flex h-12 shrink-0 items-center gap-1 border-b border-foreground/10 px-2">
-          <span className="min-w-0 flex-1 truncate px-2 text-sm">{targets.length} selected</span>
+        <div className="glass-toolbar mx-2 mt-2 mb-2 flex min-h-10 shrink-0 flex-wrap items-center gap-0.5 p-1">
+          <span className="min-w-fit flex-1 px-2 text-xs font-medium">{targets.length} selected</span>
           {bulkButtons(actions, folder).map((it) => (
             <Button
               key={it.label}
@@ -168,16 +174,21 @@ export function ThreadList({
               <it.icon />
             </Button>
           ))}
-          <Button variant="ghost" size="sm" onClick={() => onCheckedChange(new Set())}>
+          <Button variant="ghost" size="sm" className="px-2" onClick={() => onCheckedChange(new Set())}>
             Clear
           </Button>
         </div>
       ) : (
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-foreground/10 px-4">
+        <div className="flex h-13 shrink-0 items-center gap-2 px-3.5">
+          {onToggleSidebar && (
+            <Button variant="ghost" size="icon" title="Show sidebar" aria-label="Show sidebar" onClick={onToggleSidebar}>
+              <PanelLeftIcon />
+            </Button>
+          )}
           <div className="min-w-0 flex-1">
             <PageTitle>{q ? `Results for “${q}”` : folderName}</PageTitle>
           </div>
-          <div className="flex shrink-0 border border-foreground/15 text-xs">
+          <div className="flex shrink-0 rounded-full border border-foreground/10 bg-glass-control p-0.5 text-xs">
             {[
               { label: 'All', on: !unread },
               { label: 'Unread', on: !!unread },
@@ -188,8 +199,8 @@ export function ThreadList({
                 aria-pressed={it.on}
                 onClick={() => setSearch({ unread: it.label === 'Unread' ? true : undefined })}
                 className={cn(
-                  'h-7 cursor-pointer px-2.5 transition-colors',
-                  it.on ? 'bg-emphasis text-emphasis-foreground' : 'text-foreground/70 hover:bg-foreground/5 hover:text-foreground',
+                  'glass-interactive h-6 cursor-pointer rounded-full px-2.5 transition-colors',
+                  it.on ? 'glass-selection font-medium' : 'text-foreground/70 hover:bg-foreground/5 hover:text-foreground',
                 )}
               >
                 {it.label}
@@ -198,7 +209,8 @@ export function ThreadList({
           </div>
         </div>
       )}
-      <div className="relative shrink-0 border-b border-foreground/10 p-2">
+      <div className="relative mx-3 mb-2 shrink-0">
+        <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-foreground/50" />
         <Input
           ref={searchRef}
           type="search"
@@ -211,7 +223,7 @@ export function ThreadList({
             const value = draft.trim()
             void setSearch({ q: value || undefined })
           }}
-          className="pr-8 [&::-webkit-search-cancel-button]:hidden"
+          className="rounded-full pr-9 pl-9 [&::-webkit-search-cancel-button]:hidden"
         />
         {(q || draft) && (
           <Button
@@ -219,7 +231,7 @@ export function ThreadList({
             size="icon"
             title="Clear search"
             aria-label="Clear search"
-            className="absolute top-2 right-2 size-8"
+            className="absolute top-1/2 right-1 size-7 -translate-y-1/2"
             onClick={() => {
               setDraft('')
               void setSearch({ q: undefined })
@@ -230,7 +242,7 @@ export function ThreadList({
         )}
       </div>
       {showTabs && (
-        <div role="tablist" className="flex shrink-0 overflow-x-auto border-b border-foreground/10 px-2">
+        <div role="tablist" className="mx-3 mb-2 flex shrink-0 gap-1 overflow-x-auto pb-0.5">
           {(['primary', ...OPTIONAL_CATEGORIES] as const)
             .filter((it) => it === 'primary' || (labels?.find((l) => l.id === CATEGORY_LABEL[it])?.threadsTotal ?? 0) > 0)
             .map((it) => {
@@ -243,35 +255,36 @@ export function ThreadList({
                   aria-selected={cat === it}
                   onClick={() => setSearch({ cat: it })}
                   className={cn(
-                    'h-9 shrink-0 cursor-pointer border-b-2 px-3 text-sm transition-colors',
-                    cat === it
-                      ? 'border-foreground text-foreground'
-                      : 'border-transparent text-foreground/60 hover:text-foreground',
+                    'glass-interactive h-7 shrink-0 cursor-pointer rounded-full px-2.5 text-xs transition-colors',
+                    cat === it ? 'glass-selection font-medium' : 'text-foreground/70 hover:bg-foreground/5 hover:text-foreground',
                   )}
                 >
                   {CATEGORY_NAME[it]}
-                  {!!count && <span className="ml-1.5 text-xs text-foreground/40 tabular-nums">{count}</span>}
+                  {!!count && <span className="ml-1.5 text-xs text-foreground/60 tabular-nums">{count}</span>}
                 </button>
               )
             })}
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {rows.map((row, index) => (
-          <ThreadListRow
-            key={row.url}
-            row={row}
-            selected={row.url === thread}
-            opened={row.url === thread && row.url !== keptUnread}
-            checked={checked.has(row.url)}
-            anyChecked={targets.length > 0}
-            showAccount={account === 'all'}
-            folder={folder}
-            knownDomains={knownDomains.get(row.account) ?? NO_DOMAINS}
-            onSelect={() => setSearch({ thread: row.url })}
-            onCheck={(shift) => toggle(index, shift)}
-          />
-        ))}
+      <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+        {rows.map((row, index) => {
+          const selected = openThread?.account === row.account && openThread?.threadId === row.threadId
+          return (
+            <ThreadListRow
+              key={row.url}
+              row={row}
+              selected={selected}
+              opened={selected && thread !== keptUnread}
+              checked={checked.has(row.url)}
+              anyChecked={targets.length > 0}
+              showAccount={account === 'all'}
+              folder={folder}
+              knownDomains={knownDomains.get(row.account) ?? NO_DOMAINS}
+              onSelect={() => setSearch({ thread: row.url })}
+              onCheck={(shift) => toggle(index, shift)}
+            />
+          )
+        })}
         {hasNextPage && <div ref={sentinel} data-testid="thread-sentinel" className="h-px" />}
         {(isPending || isFetchingNextPage) && (
           <p className="p-6 text-center text-sm text-foreground/40">{isPending ? 'Loading…' : 'Loading more…'}</p>

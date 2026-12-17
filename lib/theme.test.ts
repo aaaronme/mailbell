@@ -31,9 +31,10 @@ describe('themeVars', () => {
   })
 
   it('greys out a colour with no chroma', () => {
-    expect(themeVars({ ...DEFAULT_THEME, stops: [{ hue: 90, chroma: 0 }] }, false)['--background']).toMatch(
-      / 0\.0000 /,
-    )
+    const vars = themeVars({ ...DEFAULT_THEME, stops: [{ hue: 90, chroma: 0 }] }, false)
+    for (const name of ['--background', '--ambient-primary', '--ambient-secondary']) {
+      expect(vars[name]).toMatch(/ 0\.0000 /)
+    }
   })
 })
 

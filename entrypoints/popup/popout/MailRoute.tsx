@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftIcon, PanelLeftIcon } from 'lucide-react'
+import { ArrowLeftIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Sidebar } from './Sidebar'
 import { ThreadList } from './ThreadList'
@@ -21,6 +21,7 @@ import { isSettingsChange, settingsOptions } from '@/lib/settings'
 const route = getRouteApi('/mail')
 
 const NO_ACCOUNTS: { email: string; needsReauth: boolean }[] = []
+const PANEL = 'glass-panel flex min-h-0 min-w-0 flex-col overflow-hidden'
 
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
@@ -107,19 +108,21 @@ export function MailRoute() {
 
   if (!medium) {
     return (
-      <div className="relative flex h-screen flex-col">
+      <div className="relative flex h-dvh flex-col p-2">
         {sheetEl}
         {thread ? (
-          <>
-            <div className="flex h-12 shrink-0 items-center border-b border-foreground/10 px-2">
-              <Button variant="ghost" size="icon" title="Back" onClick={clearThread}>
-                <ArrowLeftIcon />
+          <div className={`${PANEL} reading-surface flex-1`}>
+            <div className="px-2 pt-2">
+              <Button variant="secondary" size="sm" title="Back" onClick={clearThread}>
+                <ArrowLeftIcon /> Back
               </Button>
             </div>
             <ReadingPane {...pane} />
-          </>
+          </div>
         ) : (
-          <ListColumn {...list} onToggleSidebar={() => setDrawer(!drawer)} />
+          <div className={`${PANEL} flex-1`}>
+            <ThreadList {...list} onToggleSidebar={() => setDrawer(!drawer)} />
+          </div>
         )}
         {drawer && <SidebarOverlay onClose={() => setDrawer(false)} />}
       </div>
@@ -128,19 +131,19 @@ export function MailRoute() {
 
   return (
     <div
-      className="relative grid h-screen"
-      style={{ gridTemplateColumns: `${wide ? '224px ' : ''}360px minmax(0, 1fr)` }}
+      className="relative grid h-dvh gap-3 p-3"
+      style={{ gridTemplateColumns: `${wide ? '216px ' : ''}clamp(280px, 30vw, 380px) minmax(0, 1fr)` }}
     >
       {sheetEl}
       {wide && (
-        <div className="min-h-0 overflow-y-auto border-r border-foreground/10">
+        <div className="glass-panel min-h-0 overflow-y-auto">
           <Sidebar />
         </div>
       )}
-      <div className="flex min-h-0 flex-col border-r border-foreground/10">
-        <ListColumn {...list} onToggleSidebar={wide ? undefined : () => setDrawer(!drawer)} />
+      <div className={PANEL}>
+        <ThreadList {...list} onToggleSidebar={wide ? undefined : () => setDrawer(!drawer)} />
       </div>
-      <div className="flex min-h-0 flex-col">
+      <div className={`${PANEL} reading-surface`}>
         <ReadingPane {...pane} />
       </div>
       {!wide && drawer && <SidebarOverlay onClose={() => setDrawer(false)} />}
@@ -148,29 +151,11 @@ export function MailRoute() {
   )
 }
 
-function ListColumn({
-  onToggleSidebar,
-  ...list
-}: { onToggleSidebar?: () => void } & React.ComponentProps<typeof ThreadList>) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {onToggleSidebar && (
-        <div className="flex h-12 shrink-0 items-center border-b border-foreground/10 px-2">
-          <Button variant="ghost" size="icon" title="Show sidebar" onClick={onToggleSidebar}>
-            <PanelLeftIcon />
-          </Button>
-        </div>
-      )}
-      <ThreadList {...list} />
-    </div>
-  )
-}
-
 function SidebarOverlay({ onClose }: { onClose: () => void }) {
   return (
     <>
-      <div className="absolute inset-0 z-10 bg-foreground/10" onClick={onClose} />
-      <div className="absolute inset-y-0 left-0 z-20 w-56 overflow-y-auto border-r border-foreground/10 bg-page">
+      <button type="button" aria-label="Close sidebar" className="absolute inset-0 z-10 bg-foreground/10" onClick={onClose} />
+      <div className="glass-panel absolute inset-y-2 left-2 z-20 w-56 max-w-[calc(100%-1rem)] overflow-y-auto">
         <Sidebar onNavigate={onClose} />
       </div>
     </>

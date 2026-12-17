@@ -119,11 +119,11 @@ describe('Sidebar', () => {
     expect(router.state.location.search).toMatchObject({ account: 'all', folder: 'INBOX' })
   })
 
-  it('marks the active entry inverted, with a lighter count', async () => {
+  it('marks the current folder and shows its unread count', async () => {
     const { screen } = await mount()
     const all = screen.getByRole('button', { name: /^All inboxes/ })
-    await expect.element(all).toHaveClass('bg-emphasis', 'text-emphasis-foreground')
-    await expect.element(all.getByText('5', { exact: true })).toHaveClass('text-emphasis-foreground/70')
+    await expect.element(all).toHaveAttribute('aria-current', 'page')
+    await expect.element(all.getByText('5', { exact: true })).toBeVisible()
   })
 
   it('collapses an account section', async () => {

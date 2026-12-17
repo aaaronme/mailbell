@@ -25,9 +25,9 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 // each user brings their own. Shown in place of the sign-in button.
 export function SetupGuide() {
   return (
-    <div className="flex flex-col">
+    <div className="glass-panel mx-3 my-1.5 flex flex-col">
       <div className="flex flex-col gap-2 border-b border-foreground/10 px-4 py-5">
-        <h2 className="font-display text-xl">Set up your Google client</h2>
+        <h2 className="text-xl font-medium">Set up your Google client</h2>
         <p className="text-foreground/60">
           Google lets an app read Gmail only through an OAuth client registered in Google Cloud. Mailbell doesn't share
           one: you create your own, which is free and takes about five minutes. Your mail then goes only between this

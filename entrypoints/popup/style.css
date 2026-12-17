@@ -1,37 +1,61 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-/* Tokens (STYLE_GUIDE.md -> Tokens). The surfaces come from the user's theme
-   (lib/theme.ts), set inline on <html>; these are only the default for the
-   moment before that, light or dark from the system preference. Components
-   never read these directly; they use the utilities from @theme below, mostly
-   foreground/N. */
+/* Theme colors come from lib/theme.ts. These defaults also cover the first paint. */
 :root {
-  --background: #f6f6f6;
-  /* The page fill: --background, or a gradient. */
+  color-scheme: light;
+  --background: #edf0f6;
   --page: var(--background);
-  --foreground: #0c0c0d;
+  --foreground: #151821;
   --card: #ffffff;
   --popover: #ffffff;
-  /* Selected / primary fill and the text on it: solid ink in light. */
   --emphasis: var(--foreground);
-  --emphasis-foreground: var(--background);
+  --emphasis-foreground: #ffffff;
   --destructive: #df484c;
   --destructive-foreground: #ffffff;
-  /* The one accent. Darker in light so it still reads as text. */
   --bell: #087f8c;
+  --ambient-primary: #a4c7f7;
+  --ambient-secondary: #b9b5ee;
+  --ambient-strength: 46%;
+  --glass-rim: rgb(255 255 255 / 0.76);
+  --glass-border: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --glass-shadow: 0 14px 38px rgb(24 39 82 / 0.09), 0 2px 8px rgb(24 39 82 / 0.05);
+  --glass-control: color-mix(in srgb, var(--foreground) 5%, transparent);
+  --glass-selection: color-mix(in oklab, var(--ambient-primary) 34%, var(--card));
+  --glass-selection-edge: color-mix(in oklab, var(--ambient-primary) 70%, transparent);
+  --glass-glint: rgb(255 255 255 / 0.5);
+  --glass-lift-shadow: 0 4px 12px rgb(24 39 82 / 0.14);
+  --glass-ease: cubic-bezier(0.22, 0.9, 0.3, 1);
+  --reading-fill: color-mix(in srgb, var(--card) 42%, #fff);
+  --popup-toolbar-height: 3.875rem;
+}
+
+:root:where([data-mode='dark']) {
+  --ambient-strength: 48%;
+  --glass-rim: rgb(255 255 255 / 0.14);
+  --glass-border: rgb(255 255 255 / 0.12);
+  --glass-shadow: 0 14px 42px rgb(0 0 0 / 0.28), 0 2px 10px rgb(0 0 0 / 0.18);
+  --glass-control: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --glass-selection: color-mix(in oklab, var(--ambient-primary) 25%, var(--card));
+  --glass-selection-edge: color-mix(in oklab, var(--ambient-primary) 51%, transparent);
+  --glass-glint: rgb(255 255 255 / 0.22);
+  --glass-lift-shadow: 0 4px 12px rgb(0 0 0 / 0.34);
+  --reading-fill: var(--card);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #00111b;
+  :root:not([data-mode]) {
+    color-scheme: dark;
+    --background: #0b1425;
     --foreground: #ffffff;
-    --card: #021b27;
-    --popover: #021b27;
-    /* Solid white would glare in a dark popup: a translucent white fill. */
+    --card: #142035;
+    --popover: #142035;
     --emphasis: rgb(255 255 255 / 0.2);
     --emphasis-foreground: #ffffff;
     --bell: #7cd0e8;
+    --ambient-primary: #3560a0;
+    --ambient-secondary: #554180;
+    --reading-fill: var(--card);
   }
 }
 
@@ -45,41 +69,151 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-bell: var(--bell);
+  --color-glass-control: var(--glass-control);
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Source Serif 4 Variable', Georgia, serif;
 }
 
 @layer base {
   * {
     border-color: color-mix(in srgb, var(--foreground) 10%, transparent);
   }
-  html {
-    color-scheme: light dark;
-  }
   body {
-    @apply bg-page text-foreground font-sans text-sm antialiased;
+    @apply text-foreground font-sans text-sm antialiased;
+    background:
+      radial-gradient(ellipse at 0% 0%, color-mix(in srgb, var(--ambient-primary) var(--ambient-strength), transparent), transparent 62%),
+      radial-gradient(ellipse at 100% 100%, color-mix(in srgb, var(--ambient-secondary) var(--ambient-strength), transparent), transparent 63%),
+      var(--page);
+    background-attachment: fixed;
   }
 }
 
-/* The page fill, pinned to the viewport: a sticky bar painting it lines up
-   with the page behind, gradient and all, and still hides what scrolls under. */
-@utility bg-page {
-  background: var(--page);
-  background-attachment: fixed;
-}
-
-/* The one floating surface (STYLE_GUIDE.md -> Menus): menus and toasts. Flush,
-   no container padding beyond py-1, so row hovers meet the hairline. */
 @layer components {
+  .glass-panel,
+  .glass-toolbar,
   .menu-surface {
-    background-color: color-mix(in srgb, var(--popover) 96%, transparent);
-    color: var(--foreground);
-    border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
-    backdrop-filter: blur(24px);
+    --surface-fill: var(--card);
+    --surface-opacity: 66%;
+    border: 1px solid var(--glass-border);
+    border-radius: 1.375rem;
+    background-color: var(--surface-fill);
     box-shadow:
-      0 1px 3px #1a1a1a0a,
-      0 6px 6px #1a1a1a08,
-      0 13px 8px #1a1a1a05;
+      inset 0 1px 0 var(--glass-rim),
+      var(--glass-shadow);
+  }
+
+  .reading-surface {
+    --surface-fill: var(--reading-fill);
+    --surface-opacity: 94%;
+  }
+
+  .glass-toolbar {
+    --surface-opacity: 83%;
+    border-radius: 1.125rem;
+    background-image: linear-gradient(180deg, color-mix(in srgb, var(--glass-rim) 48%, transparent), transparent 78%);
+  }
+
+  .menu-surface {
+    --surface-fill: var(--popover);
+    --surface-opacity: 91%;
+    border-radius: 1rem;
+  }
+
+  @supports (backdrop-filter: blur(1px)) {
+    @media not (prefers-reduced-transparency: reduce) {
+      .glass-panel,
+      .glass-toolbar,
+      .menu-surface {
+        background-color: color-mix(in srgb, var(--surface-fill) var(--surface-opacity), transparent);
+        backdrop-filter: saturate(155%) blur(22px);
+      }
+    }
+  }
+
+  .glass-selection {
+    background: var(--glass-selection);
+    box-shadow: inset 0 0 0 1px var(--glass-selection-edge), inset 0 1px 0 var(--glass-rim);
+    color: var(--foreground);
+  }
+
+  .glass-interactive {
+    --lift: -1px;
+    --hover-scale: 1.04;
+    --press-scale: 0.95;
+    --interaction-glint: var(--glass-glint);
+    position: relative;
+    isolation: isolate;
+  }
+
+  .glass-row {
+    --hover-scale: 1;
+    --press-scale: 0.99;
+  }
+
+  .glass-interactive.bg-emphasis {
+    --interaction-glint: rgb(255 255 255 / 0.16);
+  }
+
+  /* Move the reflection rather than the hit area. */
+  .glass-interactive::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    opacity: 0;
+    background: radial-gradient(ellipse at 28% 0%, var(--interaction-glint), transparent 78%), var(--glass-control);
+    box-shadow: inset 0 1px 0 var(--glass-rim), var(--glass-lift-shadow);
+  }
+
+  .glass-interactive:where(:focus-visible, [data-state='open']):not(:disabled, [aria-disabled='true'])::before {
+    opacity: 0.85;
+  }
+
+  .glass-interactive:not(:disabled, [aria-disabled='true']):active::before {
+    opacity: 0.58;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .glass-interactive:not(:disabled, [aria-disabled='true']):hover:not(:active)::before {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .glass-interactive::before {
+      transform: translateY(0) scale(1);
+      transition: transform 200ms var(--glass-ease), opacity 150ms ease-out;
+    }
+
+    .glass-interactive[data-slot='button'] > svg {
+      transition: translate 200ms var(--glass-ease), scale 200ms var(--glass-ease);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .glass-interactive:not(:disabled, [aria-disabled='true']):hover:not(:active)::before {
+        transform: translateY(var(--lift)) scale(var(--hover-scale));
+      }
+
+      .glass-interactive[data-slot='button']:not(:disabled, [aria-disabled='true']):hover:not(:active) > svg {
+        translate: 0 -1px;
+      }
+    }
+
+    .glass-interactive:not(:disabled, [aria-disabled='true']):active::before {
+      transform: translateY(0) scale(var(--press-scale));
+      transition-duration: 100ms;
+    }
+
+    .glass-interactive[data-slot='button']:not(:disabled, [aria-disabled='true']):active > svg {
+      scale: 0.92;
+      transition-duration: 100ms;
+    }
+  }
+
+  .account-heading {
+    top: var(--popup-toolbar-height);
+    background: var(--card);
   }
 }
 

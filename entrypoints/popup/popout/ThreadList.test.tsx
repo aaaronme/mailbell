@@ -186,7 +186,7 @@ describe('ThreadList', () => {
     await vi.waitFor(() => expect(rows()).toHaveLength(50))
     await expect
       .element(screen.getByRole('button', { name: 'All', exact: true }))
-      .toHaveClass('bg-emphasis', 'text-emphasis-foreground')
+      .toHaveAttribute('aria-pressed', 'true')
     await screen.getByRole('button', { name: 'Unread', exact: true }).click()
     await vi.waitFor(() => expect(listRequests.at(-1)!.searchParams.getAll('labelIds')).toContain('UNREAD'))
   })
@@ -351,6 +351,12 @@ describe('ThreadList', () => {
     expect(dot('t0')).toBeNull()
     await screen.getByTitle('Mark unread (Shift+U)').click()
     await vi.waitFor(() => expect(dot('t0')).not.toBeNull())
+  })
+
+  it('highlights the open row when its account address uses an equivalent URL encoding', async () => {
+    const url = threadUrl(A, 't0').replace('%40', '@')
+    await mount(`account=${A}&folder=INBOX&thread=${encodeURIComponent(url)}&cat=primary`)
+    await vi.waitFor(() => expect(document.querySelector('[data-row="t0"]')).toHaveClass('glass-selection'))
   })
 
   it('shows the empty state', async () => {

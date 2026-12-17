@@ -110,7 +110,6 @@ describe('ReadingPane', () => {
     const { screen } = await mount(`account=${A}&folder=INBOX&cat=primary`)
     const empty = screen.getByText('No conversation selected')
     await expect.element(empty).toBeInTheDocument()
-    expect(empty.element().className).toContain('text-foreground/40')
   })
 
   it('shows Restore, not Delete, in Trash', async () => {

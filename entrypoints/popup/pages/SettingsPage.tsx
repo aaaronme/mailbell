@@ -41,8 +41,8 @@ const soundQueryKey = ['notificationSound']
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-3 border-b border-foreground/10 p-4">
-      <h2 className="text-xs font-medium text-foreground/60">{title}</h2>
+    <section className="glass-panel flex flex-col gap-3 p-4">
+      <h2 className="text-sm font-medium">{title}</h2>
       {children}
     </section>
   )
@@ -217,16 +217,16 @@ function NotificationsSection() {
   )
 }
 
-// A row of buttons, the chosen one filled.
 function Choice<T>({ options, value, onChange }: { options: [T, string][]; value: T; onChange: (value: T) => void }) {
   return (
-    <div className="flex gap-1">
+    <div className="flex flex-wrap rounded-2xl border border-foreground/10 bg-glass-control p-0.5">
       {options.map(([option, label]) => (
         <Button
           key={String(option)}
           size="sm"
-          variant={value === option ? 'default' : 'ghost'}
-          className="tabular-nums"
+          variant="ghost"
+          aria-pressed={value === option}
+          className={cn('h-7 tabular-nums', value === option && 'glass-selection text-foreground hover:bg-(--glass-selection)')}
           onClick={() => onChange(option)}
         >
           {label}
@@ -377,10 +377,12 @@ export function SettingsPage() {
   return (
     <div className="flex min-h-screen flex-col">
       <PageHeader back title={<PageTitle>Settings</PageTitle>} />
-      <AccountsSection />
-      <AppearanceSection />
-      <NotificationsSection />
-      <ClientSection />
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-2.5 px-3 pt-1.5 pb-3">
+        <AccountsSection />
+        <AppearanceSection />
+        <NotificationsSection />
+        <ClientSection />
+      </div>
     </div>
   )
 }

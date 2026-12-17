@@ -117,7 +117,7 @@ const MailMessage = function MailMessage(props: {
               key={attachment.attachmentId}
               type="button"
               onClick={() => downloadAttachment(account, attachment)}
-              className="flex cursor-pointer items-center gap-1.5 border border-foreground/15 px-2 py-1 text-xs text-foreground/80 transition-colors hover:border-foreground/30 hover:bg-foreground/5"
+              className="flex cursor-pointer items-center gap-1.5 rounded-full border border-foreground/10 bg-glass-control px-2.5 py-1 text-xs text-foreground/80 transition-colors hover:border-foreground/25 hover:bg-foreground/10"
             >
               <PaperclipIcon className="size-3 text-foreground/60" />
               <span className="max-w-48 truncate">{attachment.fileName}</span>

@@ -9,6 +9,7 @@ import { mailQueryKey, useMailQuery } from '@/lib/useMailQuery'
 import dayjs from 'dayjs'
 import {
   MailOpenIcon,
+  InboxIcon,
   ExternalLinkIcon,
   MoreVerticalIcon,
   SquareArrowOutUpRightIcon,
@@ -56,7 +57,7 @@ function MailItem({
       role="button"
       tabIndex={0}
       data-mail-row={thread.url}
-      className="group flex cursor-pointer gap-3 border-b border-foreground/10 px-4 py-3 transition-colors hover:bg-foreground/5"
+      className="glass-interactive glass-row group flex cursor-pointer gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-foreground/5 focus-within:bg-foreground/5"
       onClick={onClick}
       onKeyDown={(ev) => {
         if (ev.key === 'Enter' && ev.target === ev.currentTarget) onClick()
@@ -80,8 +81,8 @@ function MailItem({
             <MailActions thread={thread} senderUrls={senderUrls} shortcuts={() => !!row.current?.contains(document.activeElement)} />
           </div>
         </div>
-        <div className="truncate text-foreground/80">{thread.title}</div>
-        <div className="truncate text-xs text-foreground/40">{thread.summary}</div>
+        <div className="truncate text-foreground/90">{thread.title}</div>
+        <div className="truncate text-xs text-foreground/55">{thread.summary}</div>
       </div>
     </div>
   )
@@ -116,11 +117,11 @@ function CodeBar({ threads }: { threads: EmailThread[] }) {
   }, [newest])
   if (!codes.length) return null
   return (
-    <div className="sticky bottom-0 z-10 flex flex-col border-t border-foreground/10 bg-page">
+    <div className="glass-toolbar sticky bottom-2 z-10 mx-3 mb-2 flex flex-col p-1">
       {codes.map(({ thread, code }, i) => (
         <button
           key={thread.url}
-          className="flex cursor-pointer items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-foreground/5"
+          className="glass-interactive glass-row flex cursor-pointer items-center gap-3 rounded-xl px-3 py-1.5 text-left transition-colors hover:bg-foreground/5"
           title={i === 0 ? 'Copy code (Enter)' : 'Copy code'}
           onClick={() => copyCode(code)}
         >
@@ -185,7 +186,7 @@ function Toolbar() {
               <span className="ml-1.5 text-foreground/40 tabular-nums">{mailQuery.data!.threads.length}</span>
             </span>
           ) : (
-            <span className="font-display text-base">Mailbell</span>
+            <span className="text-base font-medium">Mailbell</span>
           )}
         </>
       }
@@ -332,23 +333,22 @@ function MailList({
       </div>
     ))
   if (accounts.length < 2) {
-    return <div>{items(threads)}</div>
+    return <div className="glass-panel mx-3 my-1.5 p-1.5">{items(threads)}</div>
   }
   // One section per account, in the order they were added, including accounts with nothing
   // unread - so every signed-in account is visibly being watched.
   return (
-    <div>
+    <div className="mx-3 my-1.5 space-y-2.5">
       {accounts.map((account) => {
         const own = threads.filter((it) => it.account === account)
         return (
-          <section key={account}>
-            {/* top-12: sticks under the page header, not behind it. */}
-            <h2 className="sticky top-12 z-10 border-b border-foreground/10 bg-page text-xs font-medium text-foreground/60">
+          <section key={account} className="glass-panel p-1.5">
+            <h2 className="account-heading sticky z-10 rounded-xl text-xs font-medium text-foreground/70">
               <button
                 type="button"
                 title={`Open ${account} in Gmail`}
                 onClick={() => openInbox(account)}
-                className="group flex w-full items-center gap-1.5 px-4 py-1.5 text-left transition-colors hover:bg-foreground/5"
+                className="group flex w-full items-center gap-1.5 rounded-xl px-3 py-1.5 text-left transition-colors hover:bg-foreground/5"
               >
                 <span className="truncate">{account}</span>
                 <ExternalLinkIcon className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
@@ -369,7 +369,7 @@ function ReauthBanner() {
   const expired = (useAccounts().data ?? []).filter((it) => it.needsReauth)
   if (!expired.length) return null
   return (
-    <div className="flex flex-col border-b border-foreground/10 bg-destructive/10">
+    <div className="mx-3 my-1.5 flex flex-col rounded-xl border border-destructive/30 bg-destructive/10">
       {expired.map((account) => (
         <div key={account.email} className="flex items-center gap-2 px-4 py-2">
           <span className="min-w-0 flex-1 truncate">
@@ -389,7 +389,8 @@ export function IndexPage() {
   const navigate = useNavigate()
   const mailQuery = useMailQuery()
   const clientQuery = useClient()
-  const signedIn = !!mailQuery.data?.accounts.length
+  const { accounts = [], threads = [] } = mailQuery.data ?? {}
+  const signedIn = accounts.length > 0
   // No client to sign in with: walk through creating one instead.
   const needsSetup = !signedIn && clientQuery.isSuccess && !clientQuery.data
 
@@ -414,13 +415,25 @@ export function IndexPage() {
         )}
       >
         {signedIn ? (
-          <MailList accounts={mailQuery.data!.accounts} threads={mailQuery.data!.threads} onSelectFeed={onSelectFeed} />
+          <>
+            {(threads.length > 0 || accounts.length > 1) && (
+              <MailList accounts={accounts} threads={threads} onSelectFeed={onSelectFeed} />
+            )}
+            {!threads.length && (
+              <div className="glass-panel mx-3 my-1.5 flex min-h-64 flex-col items-center justify-center gap-3">
+                <span className="grid size-11 place-items-center rounded-2xl border border-foreground/10 bg-glass-control">
+                  <InboxIcon aria-hidden className="size-5 text-foreground/65" />
+                </span>
+                <p className="text-sm font-medium">No unread mail</p>
+              </div>
+            )}
+          </>
         ) : needsSetup ? (
           <SetupGuide />
         ) : (
           <>
             <div className="flex flex-col gap-1">
-              <p className="font-display text-xl">Your inbox, from the toolbar</p>
+              <p className="text-xl font-medium">Your inbox, from the toolbar</p>
               <p className="text-xs text-foreground/60">Sign in to see new mail and one-time codes here.</p>
             </div>
             <Button onClick={() => addAccount()}>Sign in with Google</Button>
@@ -428,7 +441,7 @@ export function IndexPage() {
           </>
         )}
       </div>
-      <CodeBar threads={mailQuery.data?.threads ?? []} />
+      <CodeBar threads={threads} />
     </div>
   )
 }

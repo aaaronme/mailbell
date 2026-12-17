@@ -58,10 +58,13 @@ export function themeVars(theme: Theme, dark: boolean): Record<string, string> {
   const [first = DEFAULT_THEME.stops[0]!, second] = theme.stops
   const background = surface(first, theme.brightness, dark)
   const raised = surface(first, theme.brightness, dark, (dark ? DARK : LIGHT).raise)
+  const ambient = (stop: ThemeStop) => oklch(dark ? 0.55 : 0.86, stop.chroma * (dark ? 0.15 : 0.12), stop.hue)
   return {
     '--background': background,
     '--card': raised,
     '--popover': raised,
+    '--ambient-primary': ambient(first),
+    '--ambient-secondary': ambient(second ?? { ...first, hue: (first.hue + 40) % 360 }),
     '--page': second
       ? `linear-gradient(120deg, ${background}, ${surface(second, theme.brightness, dark)})`
       : background,

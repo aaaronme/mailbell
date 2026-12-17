@@ -67,8 +67,8 @@ export function ThreadListRow({
       data-row={row.threadId}
       onClick={onSelect}
       className={cn(
-        'group flex cursor-pointer items-start gap-2 border-b border-foreground/10 px-3 py-2 text-sm transition-colors hover:bg-foreground/5',
-        selected && 'bg-foreground/10',
+        'glass-interactive glass-row group flex cursor-pointer items-start gap-2 rounded-xl px-2.5 py-2 text-sm transition-colors',
+        selected ? 'glass-selection' : 'hover:bg-foreground/5',
       )}
     >
       <div className="flex w-4 shrink-0 flex-col items-center gap-1 pt-0.5">
@@ -93,7 +93,7 @@ export function ThreadListRow({
           {showAccount && (
             <span
               title={row.account}
-              className="grid size-4 shrink-0 place-items-center bg-foreground/10 text-[10px] leading-none uppercase"
+              className="grid size-4 shrink-0 place-items-center rounded-md bg-foreground/10 text-[10px] leading-none uppercase"
             >
               {row.account[0]}
             </span>
@@ -106,7 +106,7 @@ export function ThreadListRow({
               <TriangleAlertIcon className="size-3.5" />
             </span>
           )}
-          <span className="shrink-0 text-xs text-foreground/40 tabular-nums">{rowDate(row.date)}</span>
+          <span className="shrink-0 text-xs text-foreground/55 tabular-nums">{rowDate(row.date)}</span>
         </div>
         <div className="flex items-center gap-2">
           <span className={cn('min-w-0 flex-1 truncate', unread ? 'font-medium' : 'text-foreground/70')}>
@@ -127,7 +127,7 @@ export function ThreadListRow({
             <StarIcon className={cn('size-3.5', starred && 'fill-current text-foreground')} />
           </button>
         </div>
-        <div className="truncate text-xs text-foreground/50">{row.snippet}</div>
+        <div className="truncate text-xs text-foreground/60">{row.snippet}</div>
       </div>
     </div>
   )

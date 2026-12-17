@@ -2,8 +2,7 @@ import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 import { useIsDark } from '@/lib/theme'
 
-// Toasts take the popover fill and hairline, square; only the icon carries
-// state color.
+// Toasts use the denser popover fill for readable status messages.
 const Toaster = (props: ToasterProps) => {
   return (
     <Sonner
@@ -21,8 +20,8 @@ const Toaster = (props: ToasterProps) => {
         {
           '--normal-bg': 'var(--popover)',
           '--normal-text': 'var(--foreground)',
-          '--normal-border': 'color-mix(in srgb, var(--foreground) 10%, transparent)',
-          '--border-radius': '0px',
+          '--normal-border': 'var(--glass-border)',
+          '--border-radius': '16px',
         } as React.CSSProperties
       }
       {...props}

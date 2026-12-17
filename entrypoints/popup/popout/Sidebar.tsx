@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon, SettingsIcon } from 'lucide-react'
+import {
+  BookmarkIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, InboxIcon, LayersIcon, PlusIcon,
+  SendIcon, SettingsIcon, ShieldAlertIcon, StarIcon, TagIcon, Trash2Icon, type LucideIcon,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { addAccount } from '@/lib/accounts'
 import { OAuthError } from '@/lib/auth/oauth'
 import { useAccounts } from '@/lib/useAccounts'
 import { useLabels, useSummedLabels } from '@/lib/mail/queries'
-import { labelTree, SYSTEM_FOLDERS, type LabelNode } from '@/lib/mail/folders'
+import { labelTree, SYSTEM_FOLDERS, type LabelNode, type SystemFolder } from '@/lib/mail/folders'
 import { cn } from '@/lib/utils'
 import { validateMailSearch } from './mailSearch'
 
@@ -16,7 +19,17 @@ const route = getRouteApi('/mail')
 // counts for the categories too, but those show on the list's tabs.
 const SIDEBAR_COUNTED = new Set(['INBOX', 'SPAM', 'DRAFT'])
 
-const ROW = 'flex h-8 w-full min-w-0 shrink-0 cursor-pointer items-center gap-2 px-3 text-left text-sm transition-colors'
+const ROW = 'glass-interactive glass-row flex h-8 w-full min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3 text-left text-sm transition-colors'
+const FOLDER_ICONS: Record<SystemFolder, LucideIcon> = {
+  INBOX: InboxIcon,
+  STARRED: StarIcon,
+  SENT: SendIcon,
+  DRAFT: FileTextIcon,
+  ALL: LayersIcon,
+  SPAM: ShieldAlertIcon,
+  TRASH: Trash2Icon,
+  IMPORTANT: BookmarkIcon,
+}
 
 function Entry({
   active,
@@ -24,6 +37,7 @@ function Entry({
   count,
   folder,
   indent = 0,
+  icon: Icon,
   children,
 }: {
   active: boolean
@@ -32,20 +46,23 @@ function Entry({
   folder?: string
   // Levels of 12px, for nested labels.
   indent?: number
+  icon?: LucideIcon
   children: React.ReactNode
 }) {
   return (
     <button
       type="button"
       data-folder={folder}
+      aria-current={active ? 'page' : undefined}
       onClick={onClick}
       style={indent ? { paddingLeft: 12 + indent * 12 } : undefined}
-      className={cn(ROW, active ? 'bg-emphasis text-emphasis-foreground' : 'text-foreground/70 hover:bg-foreground/5 hover:text-foreground')}
+      className={cn(ROW, active ? 'glass-selection font-medium' : 'text-foreground/75 hover:bg-foreground/5 hover:text-foreground')}
     >
+      {Icon && <Icon aria-hidden className="size-4 shrink-0 text-foreground/65" />}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {!!count && (
         <>
-          <span aria-hidden className={cn('tabular-nums', active ? 'text-emphasis-foreground/70' : 'text-foreground/40')}>
+          <span aria-hidden className="text-xs text-foreground/60 tabular-nums">
             {count}
           </span>
           <span className="sr-only">, {count} unread</span>
@@ -68,10 +85,15 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   }
 
   return (
-    <nav data-testid="sidebar" aria-label="Mailboxes" className="flex min-h-full flex-col py-2">
+    <nav data-testid="sidebar" aria-label="Mailboxes" className="flex min-h-full flex-col px-2.5 py-2">
+      <div className="flex items-center gap-2.5 px-2 pt-1 pb-3">
+        <img src="/icon/48.png" alt="" className="size-6" />
+        <span className="font-medium">Mailbell</span>
+      </div>
       <Entry
         active={search.account === 'all' && search.folder === 'INBOX'}
         count={inboxCounts}
+        icon={LayersIcon}
         onClick={() => open('all', 'INBOX')}
       >
         All inboxes
@@ -79,7 +101,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       {accounts.map(({ email }) => (
         <AccountSection key={email} email={email} search={search} open={open} />
       ))}
-      <div className="mt-auto flex flex-col border-t border-foreground/10 pt-2">
+      <div className="mt-auto flex flex-col pt-3">
         <Button
           variant="ghost"
           className="justify-start px-3"
@@ -119,7 +141,7 @@ function AccountSection({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className="flex h-8 w-full cursor-pointer items-center gap-1 px-3 text-left text-xs text-foreground/40 transition-colors hover:text-foreground"
+        className="flex h-8 w-full cursor-pointer items-center gap-1 px-2.5 text-left text-xs text-foreground/60 transition-colors hover:text-foreground"
       >
         {expanded ? <ChevronDownIcon className="size-3" /> : <ChevronRightIcon className="size-3" />}
         <span className="truncate">{email}</span>
@@ -143,6 +165,7 @@ function AccountSection({
             <Entry
               key={id}
               folder={id}
+              icon={FOLDER_ICONS[id]}
               active={isActive(id)}
               count={SIDEBAR_COUNTED.has(id) ? countOf(id) : undefined}
               onClick={() => open(email, id)}
@@ -192,7 +215,7 @@ function LabelRow({
             aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
             style={{ left: depth * 12 }}
-            className={cn('absolute z-10 flex h-8 w-3 cursor-pointer items-center justify-center transition-colors', active ? 'text-emphasis-foreground/70 hover:text-emphasis-foreground' : 'text-foreground/40 hover:text-foreground')}
+            className="absolute z-10 flex h-8 w-3 cursor-pointer items-center justify-center text-foreground/60 transition-colors hover:text-foreground"
           >
             {expanded ? <ChevronDownIcon className="size-3" /> : <ChevronRightIcon className="size-3" />}
           </button>
@@ -207,8 +230,9 @@ function LabelRow({
           <span className="flex items-center gap-2">
             {node.color && (
               // design-exempt: Gmail label color
-              <span className="size-2 shrink-0" style={{ backgroundColor: node.color.backgroundColor }} />
+              <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: node.color.backgroundColor }} />
             )}
+            {!node.color && <TagIcon aria-hidden className="size-3.5 shrink-0 text-foreground/60" />}
             <span className="truncate">{node.name}</span>
           </span>
         </Entry>

@@ -1,5 +1,5 @@
 // Design-system rules (STYLE_GUIDE.md -> Enforcement). Each flags a class-string
-// pattern that breaks one of the two themes or the flat, foreground-relative
+// pattern that breaks one of the two themes or the foreground-relative
 // look. design.test.ts runs them over every source file and expects zero.
 
 export interface DesignRule {
@@ -55,7 +55,7 @@ export const DESIGN_RULES: DesignRule[] = [
   {
     id: 'card-shadow',
     pattern: /(?<![\w-])shadow-(?:xs|sm|md|lg|xl|2xl)\b/g,
-    message: 'Flat: no shadows. Only menu-surface (style.css) casts one.',
+    message: 'Use the shared glass surfaces in style.css for elevation.',
   },
   {
     id: 'heavy-weight',

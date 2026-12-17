@@ -9,6 +9,7 @@ import {
   FolderInputIcon,
   InboxIcon,
   MailIcon,
+  MailOpenIcon,
   OctagonAlertIcon,
   StarIcon,
   TagIcon,
@@ -66,15 +67,18 @@ export function ReadingPane({
 
   if (!url || !parsed) {
     return (
-      <div data-testid="reading-pane" className="flex min-h-0 flex-1 items-center justify-center">
-        <p className="text-sm text-foreground/40">No conversation selected</p>
+      <div data-testid="reading-pane" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
+        <span className="grid size-12 place-items-center rounded-2xl border border-foreground/10 bg-glass-control">
+          <MailOpenIcon aria-hidden className="size-5 text-foreground/60" />
+        </span>
+        <p className="text-sm text-foreground/60">No conversation selected</p>
       </div>
     )
   }
 
   return (
     <div data-testid="reading-pane" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-foreground/10 px-2">
+      <div className="glass-toolbar mx-2 mt-2 mb-1.5 flex min-h-10 w-fit max-w-[calc(100%-1rem)] shrink-0 flex-wrap items-center gap-0.5 p-1">
         {actions.canArchive && <BarButton title="Archive (e)" icon={ArchiveIcon} onClick={() => void actions.archive()} />}
         {folder === 'TRASH' ? (
           <BarButton title="Restore" icon={ArchiveRestoreIcon} onClick={() => void actions.trash()} />
@@ -162,7 +166,10 @@ export function ReadingPane({
         onKeyDown={(e) => SCROLL_KEYS.has(e.key) && engage()}
       >
         {open.data ? (
-          <ThreadView thread={open.data} onEngage={engage} replyRef={replyRef} shortcuts={false} />
+          <article className="mx-auto max-w-4xl pb-3">
+            <h1 className="wrap-anywhere px-4 pt-4 pb-2 text-xl leading-snug font-medium">{open.data.subject}</h1>
+            <ThreadView thread={open.data} onEngage={engage} replyRef={replyRef} shortcuts={false} />
+          </article>
         ) : (
           <p className="px-4 py-6 text-sm text-foreground/40">
             {open.error ? "Couldn't load this conversation." : 'Loading'}
