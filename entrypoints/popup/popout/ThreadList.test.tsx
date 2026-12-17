@@ -276,6 +276,29 @@ describe('ThreadList', () => {
     await expect.element(screen.getByText('2 selected')).not.toBeInTheDocument()
   })
 
+  it('keeps the failed threads checked when a bulk Delete partly succeeds', async () => {
+    const { screen } = await mount()
+    await vi.waitFor(() => expect(rows()).toHaveLength(50))
+    const slow = Promise.withResolvers<Response>()
+    const fetch = globalThis.fetch
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname
+      if (path.endsWith('/threads/t1/trash')) return slow.promise
+      if (path.endsWith('/threads/t2/trash')) return Promise.resolve(new Response('no', { status: 500 }))
+      return fetch(input, init)
+    })
+    const box = (n: number) => document.querySelector<HTMLInputElement>(`[aria-label="Select Subject ${n}"]`)!
+    box(1).click()
+    box(2).click()
+    await screen.getByRole('button', { name: 'Delete' }).click()
+    await expect.element(screen.getByText('2 selected')).toBeInTheDocument()
+
+    slow.resolve(json({}))
+    await expect.element(screen.getByText('1 selected')).toBeInTheDocument()
+    expect(box(1).checked).toBe(false)
+    expect(box(2).checked).toBe(true)
+  })
+
   it('bulk Restore untrashes in Trash, with no Delete or Archive', async () => {
     const { screen } = await mount(`account=${A}&folder=TRASH&cat=primary`)
     await vi.waitFor(() => expect(rows()).toHaveLength(50))
@@ -288,6 +311,13 @@ describe('ThreadList', () => {
   })
 
   it('bulk Not spam in Spam, with no Spam or Archive', async () => {
+    const fetch = globalThis.fetch
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (new URL(input).searchParams.get('format') === 'minimal') {
+        return Promise.resolve(json({ messages: [{ id: 'm1', labelIds: ['SPAM'] }] }))
+      }
+      return fetch(input, init)
+    })
     const { screen } = await mount(`account=${A}&folder=SPAM&cat=primary`)
     await vi.waitFor(() => expect(rows()).toHaveLength(50))
     document.querySelector<HTMLInputElement>('[aria-label="Select Subject 1"]')!.click()

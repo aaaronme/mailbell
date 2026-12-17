@@ -5,11 +5,12 @@ import { fakeBrowser } from '@webext-core/fake-browser'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { answerBatches } from '@/lib/api/batch.testing'
+import type { ActionTarget, MailAction } from '@/lib/mail/actions'
 
 vi.stubGlobal('browser', fakeBrowser)
 vi.stubGlobal('chrome', fakeBrowser)
 vi.mock('@/lib/mail/undo', () => ({
-  runUndoable: vi.fn(async () => true),
+  runUndoable: vi.fn(async (_action: MailAction, targets: ActionTarget[]) => targets),
   runSilent: vi.fn(async () => undefined),
   undoLatest: vi.fn(async () => undefined),
 }))
@@ -281,13 +282,13 @@ describe('ReadingPane', () => {
   })
 
   it('does not move the selection if the user opened another thread meanwhile', async () => {
-    const gate = Promise.withResolvers<boolean>()
+    const gate = Promise.withResolvers<ActionTarget[]>()
     vi.mocked(runUndoable).mockImplementationOnce(() => gate.promise)
     const { screen, router } = await mount(at('INBOX', 't1'))
     await vi.waitFor(() => expect(rowCount()).toBe(4))
     await screen.getByTitle('Archive (e)').click()
     await router.navigate({ to: '/mail', search: { account: A, folder: 'INBOX', cat: 'primary', thread: threadUrl(A, 't3') } })
-    gate.resolve(true)
+    gate.resolve([{ account: A, threadId: 't1', url: threadUrl(A, 't1') }])
     await new Promise((r) => setTimeout(r, 50))
     expect(router.state.location.search.thread).toBe(threadUrl(A, 't3'))
   })

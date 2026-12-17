@@ -29,7 +29,7 @@ export function listQuery(
   folder: string,
   opts: { category?: Category; q?: string; unread?: boolean },
 ): { labelIds: string[]; excludeLabelIds?: string[]; q?: string; includeSpamTrash: boolean } {
-  if (opts.q) return { labelIds: [], q: opts.q, includeSpamTrash: false }
+  if (opts.q) return { labelIds: opts.unread ? ['UNREAD'] : [], q: opts.q, includeSpamTrash: false }
   const labelIds = folder === 'ALL' ? [] : [folder]
   // Gmail's Primary is what no other category claimed; much of it carries no
   // CATEGORY_PERSONAL label.

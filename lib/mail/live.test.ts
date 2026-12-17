@@ -138,10 +138,13 @@ describe('live updates', () => {
     })
 
     it('a read row loses UNREAD', async () => {
+      const unread = mailKeys.list(ME, 'INBOX', listQuery('INBOX', { unread: true }))
+      seed(unread, [row('A', ['INBOX', 'UNREAD', 'STARRED'], D30)])
       threads.A = metadata('A', [[['INBOX', 'STARRED'], D30]])
       await live.applyHistory(ME, [{ labelsRemoved: [{ ...msg('A'), labelIds: ['UNREAD'] }] }])
       expect(rowsOf(inboxKey())[0]!.labelIds).not.toContain('UNREAD')
       expect(rowsOf(starredKey())[0]!.labelIds).not.toContain('UNREAD')
+      expect(ids(unread)).toEqual([])
     })
 
     it('a trashed thread leaves every list but Trash', async () => {

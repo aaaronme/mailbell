@@ -23,7 +23,7 @@ import {
   updateSettings,
   type AccountSettings,
   type NotifyFor,
-  type Settings,
+  type SettingsPatch,
   type SoundId,
 } from '@/lib/settings'
 import { getNotificationSound, previewSound, setNotificationSound } from '@/lib/sound'
@@ -136,7 +136,7 @@ function useSettings() {
   }
   return {
     settings,
-    update: (patch: Partial<Settings>) => updateSettings(patch).then(invalidate),
+    update: (patch: SettingsPatch) => updateSettings(patch).then(invalidate),
     updateAccount: (account: string, patch: Partial<AccountSettings>) => updateAccountSettings(account, patch).then(invalidate),
   }
 }
@@ -190,7 +190,7 @@ function NotificationsSection() {
                   aria-label="Quiet from"
                   className="w-28 tabular-nums"
                   value={quietHours.start}
-                  onChange={(ev) => ev.target.value && update({ quietHours: { ...quietHours, start: ev.target.value } })}
+                  onChange={(ev) => ev.target.value && update({ quietHours: { start: ev.target.value } })}
                 />
                 to
                 <Input
@@ -198,11 +198,11 @@ function NotificationsSection() {
                   aria-label="Quiet until"
                   className="w-28 tabular-nums"
                   value={quietHours.end}
-                  onChange={(ev) => ev.target.value && update({ quietHours: { ...quietHours, end: ev.target.value } })}
+                  onChange={(ev) => ev.target.value && update({ quietHours: { end: ev.target.value } })}
                 />
               </div>
             )}
-            <Switch checked={quietHours.enabled} onCheckedChange={(enabled) => update({ quietHours: { ...quietHours, enabled } })} />
+            <Switch checked={quietHours.enabled} onCheckedChange={(enabled) => update({ quietHours: { enabled } })} />
           </Row>
         </>
       )}

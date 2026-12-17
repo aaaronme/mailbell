@@ -25,6 +25,7 @@ const COSTS: [RegExp, string, number][] = [
   [/^GET \/messages\/[^?]+\?(.*&)?format=(full|raw|html)/, 'messages.get(full)', 60],
   [/^GET \/messages\/[^?]/, 'messages.get', 20],
   [/^GET \/messages/, 'messages.list', 5],
+  [/^POST \/messages\/[^/]+\/modify/, 'messages.modify', 5],
   [/^POST \/messages\/send/, 'messages.send', 100],
 ]
 

@@ -12,6 +12,7 @@ export interface AccountPages {
 export interface AllInboxesPage {
   rows: ThreadRow[]
   tokens: Record<string, string | null>
+  failed?: string[]
 }
 
 const time = (row: ThreadRow) => Date.parse(row.date)
@@ -33,13 +34,17 @@ const newestFirst = (a: ThreadRow, b: ThreadRow) =>
 
 // Regroups fetched pages per account. An account no page has asked yet is
 // neither loaded nor exhausted.
+export const lastAccountPage = (pages: AllInboxesPage[], account: string) =>
+  pages.findLast((page) => account in page.tokens)
+
 export function toAccountPages(pages: AllInboxesPage[], accounts: string[]): AccountPages[] {
   return accounts.map((account) => {
-    const asked = pages.filter((it) => account in it.tokens)
+    const last = lastAccountPage(pages, account)
     return {
       account,
       rows: uniqueRows(pages.flatMap((it) => it.rows.filter((r) => r.account === account))),
-      exhausted: asked.length > 0 && asked.at(-1)!.tokens[account] === null,
+      // A failed account must not hold back the other accounts' rows while it retries.
+      exhausted: !!last && (last.tokens[account] === null || !!last.failed?.includes(account)),
     }
   })
 }

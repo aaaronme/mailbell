@@ -54,17 +54,28 @@ export async function getSettings(): Promise<Settings> {
   return { ...structuredClone(DEFAULTS), ...stored }
 }
 
-export async function updateSettings(patch: Partial<Settings>) {
-  await browser.storage.local.set({ [STORAGE_KEY]: { ...(await getSettings()), ...patch } })
+export type SettingsPatch = Partial<Omit<Settings, 'quietHours'>> & { quietHours?: Partial<Settings['quietHours']> }
+
+function saveSettings(update: (settings: Settings) => Settings): Promise<void> {
+  // The popup and Settings tab can both write the same storage entry.
+  return navigator.locks.request(STORAGE_KEY, async () => {
+    await browser.storage.local.set({ [STORAGE_KEY]: update(await getSettings()) })
+  })
+}
+
+export function updateSettings({ quietHours, ...patch }: SettingsPatch): Promise<void> {
+  return saveSettings((settings) => ({ ...settings, ...patch, quietHours: { ...settings.quietHours, ...quietHours } }))
 }
 
 export function accountSettings(settings: Settings, account: string): AccountSettings {
   return { ...DEFAULT_ACCOUNT, ...settings.accounts[account] }
 }
 
-export async function updateAccountSettings(account: string, patch: Partial<AccountSettings>) {
-  const settings = await getSettings()
-  await updateSettings({ accounts: { ...settings.accounts, [account]: { ...accountSettings(settings, account), ...patch } } })
+export function updateAccountSettings(account: string, patch: Partial<AccountSettings>): Promise<void> {
+  return saveSettings((settings) => ({
+    ...settings,
+    accounts: { ...settings.accounts, [account]: { ...accountSettings(settings, account), ...patch } },
+  }))
 }
 
 export function isSettingsChange(changes: Record<string, unknown>, area: string) {

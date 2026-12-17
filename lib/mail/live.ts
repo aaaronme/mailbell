@@ -49,10 +49,6 @@ const belongs = (messageLabels: string[][], query: ListQuery) =>
       (query.includeSpamTrash || !labels.some((it) => TRASH_SPAM.includes(it))),
   )
 
-// Whether a row already in a list may stay: it is still in the list's folder,
-// though perhaps no longer unread or in the category it was filtered by.
-const inFolder = (messageLabels: string[][], folder: string) => belongs(messageLabels, listQuery(folder, {}))
-
 // The account's cached lists that can be matched locally.
 function* listsOf(account: string) {
   for (const [key, data] of queryClient.getQueriesData<ListData>({ queryKey: LIST })) {
@@ -101,11 +97,12 @@ function place(row: ThreadRow, messageLabels: string[][], moved: boolean) {
   const id = idOf(row)
   for (const [key, data] of listsOf(row.account)) {
     const present = contains(data, id)
+    const matches = belongs(messageLabels, queryOf(key) as ListQuery)
     let next: ListData | undefined
-    if (belongs(messageLabels, queryOf(key) as ListQuery) && (moved || !present)) {
+    if (matches && (moved || !present)) {
       next = inserted(key, without(data, id), row)
     } else if (present) {
-      next = inFolder(messageLabels, String(key[3])) ? replaced(data, row) : without(data, id)
+      next = matches ? replaced(data, row) : without(data, id)
     }
     if (next) queryClient.setQueryData(key, next)
   }

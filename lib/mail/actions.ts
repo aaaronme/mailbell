@@ -1,8 +1,10 @@
 import type { InfiniteData } from '@tanstack/react-query'
-import { modifyThreads, trashThreads, untrashThreads, type ThreadRow } from '../api/mailbox'
+import { mapLimit } from '../api/gmail'
+import { getThreadMessageLabels, modifyMessage, modifyThread, setThreadTrashed, type ThreadRow } from '../api/mailbox'
 import { bgMessager } from '../messager'
 import { queryClient } from '../queryClient'
 import { mailKeys } from './queries'
+import type { listQuery } from './folders'
 
 export type MailAction =
   | { kind: 'archive' | 'trash' | 'restore' | 'spam' | 'notSpam' | 'read' | 'unread' | 'star' | 'unstar' }
@@ -20,7 +22,7 @@ export interface ActionTarget {
 type Page = { rows: ThreadRow[]; nextPageToken?: string }
 export type ListData = InfiniteData<Page, string | undefined>
 
-export function labelOps(a: MailAction): { add: string[]; remove: string[] } | 'trash' | 'untrash' {
+export function labelOps(a: MailAction): LabelOps | 'trash' | 'untrash' {
   switch (a.kind) {
     case 'archive':
       return { add: [], remove: ['INBOX'] }
@@ -46,36 +48,6 @@ export function labelOps(a: MailAction): { add: string[]; remove: string[] } | '
       return { add: [], remove: [a.labelId] }
     case 'move':
       return { add: [a.labelId], remove: [a.from] }
-  }
-}
-
-export function inverse(a: MailAction): MailAction {
-  switch (a.kind) {
-    case 'archive':
-      return { kind: 'label', labelId: 'INBOX', name: 'Inbox' }
-    case 'trash':
-      return { kind: 'restore' }
-    case 'restore':
-      return { kind: 'trash' }
-    case 'spam':
-      return { kind: 'notSpam' }
-    case 'notSpam':
-      return { kind: 'spam' }
-    case 'read':
-      return { kind: 'unread' }
-    case 'unread':
-      return { kind: 'read' }
-    case 'star':
-      return { kind: 'unstar' }
-    case 'unstar':
-      return { kind: 'star' }
-    case 'label':
-      return { kind: 'unlabel', labelId: a.labelId, name: a.name }
-    case 'unlabel':
-      return { kind: 'label', labelId: a.labelId, name: a.name }
-    // The folder's display name isn't known here; it only reaches toast text.
-    case 'move':
-      return { kind: 'move', labelId: a.from, name: a.from, from: a.labelId }
   }
 }
 
@@ -105,7 +77,6 @@ export function ACTION_TEXT(a: MailAction, count: number): string {
 export const actionVerb = (a: MailAction): string => ACTION_WORDS[a.kind](a).verb
 
 export function removesFromFolder(a: MailAction, folder: string): boolean {
-  if (folder === 'ALL') return false
   switch (a.kind) {
     // Archiving drops only INBOX: Starred, labels and Sent still hold the thread.
     case 'archive':
@@ -119,17 +90,20 @@ export function removesFromFolder(a: MailAction, folder: string): boolean {
     case 'notSpam':
       return folder === 'SPAM'
     case 'move':
-      return folder !== a.labelId
+      return folder === a.from && folder !== a.labelId
+    case 'unlabel':
+      return folder === a.labelId
     default:
       return false
   }
 }
 
 // What a row that stays in its list should show afterwards.
-function cacheOps(a: MailAction): { add: string[]; remove: string[] } {
-  if (a.kind === 'trash') return { add: ['TRASH'], remove: ['INBOX'] }
-  if (a.kind === 'restore') return { add: ['INBOX'], remove: ['TRASH'] }
-  return labelOps(a) as { add: string[]; remove: string[] }
+function cacheOps(a: MailAction): LabelOps {
+  const ops = labelOps(a)
+  if (ops === 'trash') return { add: ['TRASH'], remove: ['INBOX'] }
+  if (ops === 'untrash') return { add: ['INBOX'], remove: ['TRASH'] }
+  return ops
 }
 
 export interface LabelOps {
@@ -149,9 +123,9 @@ interface RowRecord {
   row: ThreadRow
   removed?: { page: number; index: number }
 }
-export interface Patch {
+interface Patch {
   lists: [readonly unknown[], RowRecord[]][]
-  threads: [readonly unknown[], unknown][]
+  threads: [readonly unknown[], { labelIds: string[] } | undefined][]
 }
 
 export const idOf = (it: { account: string; threadId: string }) => `${it.account}\n${it.threadId}`
@@ -190,90 +164,167 @@ export function patchRows(
   return lists
 }
 
-function patchCache(a: MailAction, targets: ActionTarget[]): Patch {
-  const threads = targets.flatMap((it) =>
-    queryClient.getQueriesData({ queryKey: mailKeys.thread(it.account, it.threadId) }),
+function patchCache(action: MailAction, targets: ActionTarget[]): Patch {
+  const threads = targets.flatMap((target) =>
+    queryClient.getQueriesData<{ labelIds: string[] }>({ queryKey: mailKeys.thread(target.account, target.threadId) }),
   )
-  const lists = patchRows(new Set(targets.map(idOf)), cacheOps(a), (_, key) => removesFromFolder(a, String(key[3])))
+  const ops = cacheOps(action)
+  const lists = patchRows(new Set(targets.map(idOf)), ops, (_, key) => {
+    const query = key[4] as ReturnType<typeof listQuery> | undefined
+    if (query?.q) {
+      return action.kind === 'trash' || action.kind === 'spam' ||
+        (action.kind === 'read' && query.labelIds.includes('UNREAD'))
+    }
+    return removesFromFolder(action, String(key[3])) ||
+      !!query?.labelIds.some((label) => ops.remove.includes(label) && !ops.add.includes(label))
+  })
   return { lists, threads }
 }
 
-// Puts the recorded rows back as they were, leaving every other row alone.
-function restorePatch(patch: Patch) {
+const idFromThreadKey = (key: readonly unknown[]) => idOf({ account: String(key[2]), threadId: String(key[3]) })
+
+function restorePatch(action: MailAction, patch: Patch, targets: ActionTarget[]) {
+  const ids = new Set(targets.map(idOf))
+  const ops = cacheOps(action)
+  const touched = new Set([...ops.add, ...ops.remove])
+  const restoreLabels = (current: string[], before: string[]) => [
+    ...current.filter((label) => !touched.has(label)),
+    ...before.filter((label) => touched.has(label)),
+  ]
   for (const [key, records] of patch.lists) {
+    const selected = records.filter(({ row }) => ids.has(idOf(row)))
     const data = queryClient.getQueryData<ListData>(key)
-    if (!data) continue
+    if (!data || !selected.length) continue
     const pages = data.pages.map((page) => ({ ...page, rows: [...page.rows] }))
     const present = new Set(pages.flatMap((page) => page.rows.map(idOf)))
-    for (const { row, removed } of records) {
-      if (!removed) {
+    for (const { row, removed } of selected) {
+      const id = idOf(row)
+      if (present.has(id)) {
         for (const page of pages) {
-          page.rows = page.rows.map((r) => (idOf(r) === idOf(row) ? { ...r, labelIds: row.labelIds } : r))
+          page.rows = page.rows.map((r) => (idOf(r) === id ? { ...r, labelIds: restoreLabels(r.labelIds, row.labelIds) } : r))
         }
-      } else if (!present.has(idOf(row)) && pages.length) {
+      } else if (removed && pages.length) {
         const page = pages[Math.min(removed.page, pages.length - 1)]!
         page.rows.splice(Math.min(removed.index, page.rows.length), 0, row)
+        present.add(id)
       }
     }
     queryClient.setQueryData<ListData>(key, { ...data, pages })
   }
-  for (const [key, data] of patch.threads) queryClient.setQueryData(key, data)
+  for (const [key, before] of patch.threads) {
+    if (!before || !ids.has(idFromThreadKey(key))) continue
+    queryClient.setQueryData<{ labelIds: string[] }>(key, (current) =>
+      current && { ...current, labelIds: restoreLabels(current.labelIds, before.labelIds) },
+    )
+  }
 }
 
-async function callApi(a: MailAction, targets: ActionTarget[]) {
-  const ops = labelOps(a)
-  await Promise.all(
-    [...Map.groupBy(targets, (it) => it.account)].map(([account, group]) => {
-      const ids = group.map((it) => it.threadId)
-      if (ops === 'trash') return trashThreads(account, ids)
-      if (ops === 'untrash') return untrashThreads(account, ids)
-      return modifyThreads(account, ids, ops.add, ops.remove)
-    }),
-  )
+interface UndoOperation {
+  target: ActionTarget
+  run: () => Promise<void>
 }
 
-// Some threads may already have changed server-side, so refetch the truth.
+export interface UndoEntry {
+  action: MailAction
+  patch: Patch
+  operations: UndoOperation[]
+}
+
+// Serialize changes within a thread so a second action takes its Undo snapshot
+// after the first mutation settles. Different threads can run in parallel.
+const pending = new Map<string, Promise<unknown>>()
+
+async function runInOrder<T>(target: ActionTarget, work: () => Promise<T>): Promise<T> {
+  const id = idOf(target)
+  const run = Promise.resolve(pending.get(id)).catch(() => {}).then(work)
+  pending.set(id, run)
+  try {
+    return await run
+  } finally {
+    if (pending.get(id) === run) pending.delete(id)
+  }
+}
+
+async function settle<T, R>(items: T[], work: (item: T) => Promise<R>) {
+  return mapLimit(items, 4, async (item) => {
+    try {
+      return { ok: true, item, result: await work(item) } as const
+    } catch (error) {
+      return { ok: false, item, error } as const
+    }
+  })
+}
+
+async function changeThread(action: MailAction, target: ActionTarget, canUndo: boolean): Promise<UndoOperation | undefined> {
+  const ops = labelOps(action)
+  const { account, threadId } = target
+  if (typeof ops === 'string') {
+    const trashed = ops === 'trash'
+    await setThreadTrashed(account, threadId, trashed)
+    return canUndo ? { target, run: () => setThreadTrashed(account, threadId, !trashed) } : undefined
+  }
+  if (!canUndo) {
+    await modifyThread(account, threadId, ops.add, ops.remove)
+    return
+  }
+
+  const before = await getThreadMessageLabels(account, threadId)
+  const changes = before.flatMap(({ id, labelIds }) => {
+    const add = ops.remove.filter((label) => labelIds.includes(label) && !ops.add.includes(label))
+    const remove = ops.add.filter((label) => !labelIds.includes(label))
+    return add.length || remove.length ? [{ id, add, remove }] : []
+  })
+  if (!changes.length) return
+  await modifyThread(account, threadId, ops.add, ops.remove)
+  return {
+    target,
+    run: async () => {
+      for (const { id, add, remove } of changes) await modifyMessage(account, id, add, remove)
+    },
+  }
+}
+
 function invalidateFor(targets: ActionTarget[]) {
   void queryClient.invalidateQueries({ queryKey: LIST })
-  for (const it of targets) {
-    void queryClient.invalidateQueries({ queryKey: mailKeys.thread(it.account, it.threadId) })
+  for (const target of targets) {
+    void queryClient.invalidateQueries({ queryKey: mailKeys.thread(target.account, target.threadId) })
   }
 }
 
 const poll = () => bgMessager.sendMessage('poll').catch(() => {})
 
-// Like applyAction, but returns what it changed in the cache so undo can put
-// those rows back.
-export async function applyWithPatch(a: MailAction, targets: ActionTarget[]): Promise<Patch> {
-  const patch = patchCache(a, targets)
-  try {
-    await callApi(a, targets)
-  } catch (err) {
-    restorePatch(patch)
-    invalidateFor(targets)
-    throw err
+export async function applyWithPatch(action: MailAction, targets: ActionTarget[], canUndo = true) {
+  const unique = [...new Map(targets.map((target) => [idOf(target), target])).values()]
+  // A bulk operation keeps its rows in view until each outcome is known.
+  const optimistic = unique.length === 1 ? patchCache(action, unique) : undefined
+  const results = await settle(unique, (target) => runInOrder(target, () => changeThread(action, target, canUndo)))
+  const succeeded = results.filter((result) => result.ok).map(({ item }) => item)
+  const failed = results.filter((result) => !result.ok)
+  const patch = optimistic ?? patchCache(action, succeeded)
+  if (failed.length) {
+    const failedTargets = failed.map(({ item }) => item)
+    if (optimistic) restorePatch(action, optimistic, failedTargets)
+    invalidateFor(failedTargets)
   }
-  void poll()
-  return patch
+  if (succeeded.length) void poll()
+  const operations = results.flatMap((result) => result.ok && result.result ? [result.result] : [])
+  const undo: UndoEntry | undefined = operations.length ? { action, patch, operations } : undefined
+  return { succeeded, failed, undo }
 }
 
-export async function applyAction(a: MailAction, targets: ActionTarget[]): Promise<void> {
-  await applyWithPatch(a, targets)
+export async function applyAction(action: MailAction, targets: ActionTarget[]): Promise<void> {
+  const { failed } = await applyWithPatch(action, targets, false)
+  if (failed.length) throw failed[0]!.error
 }
 
-// Reverses a successful action. Rows come back immediately; if the inverse
-// call fails the action's effect is put back so the cache matches the server.
-export async function revertAction(a: MailAction, targets: ActionTarget[], patch: Patch): Promise<void> {
-  restorePatch(patch)
-  try {
-    await callApi(inverse(a), targets)
-  } catch (err) {
-    patchCache(a, targets)
-    invalidateFor(targets)
-    throw err
-  }
-  // inverse(archive) re-adds INBOX even where it was never set, so lists are
-  // refetched rather than trusted.
+export async function revertAction(entry: UndoEntry): Promise<UndoEntry | undefined> {
+  const { action, patch, operations } = entry
+  const targets = operations.map(({ target }) => target)
+  restorePatch(action, patch, targets)
+  const results = await settle(operations, ({ target, run }) => runInOrder(target, run))
+  const remaining = results.filter((result) => !result.ok).map(({ item }) => item)
+  if (remaining.length) patchCache(action, remaining.map(({ target }) => target))
   invalidateFor(targets)
-  void poll()
+  if (remaining.length < operations.length) void poll()
+  return remaining.length ? { ...entry, operations: remaining } : undefined
 }

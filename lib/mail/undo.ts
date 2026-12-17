@@ -7,45 +7,38 @@ import {
   revertAction,
   type ActionTarget,
   type MailAction,
-  type Patch,
+  type UndoEntry,
 } from './actions'
-
-interface Entry {
-  a: MailAction
-  targets: ActionTarget[]
-  patch: Patch
-}
 
 // Single level: a newer action replaces the older one's Undo. Overlapping
 // actions complete independently, so the latest is whichever succeeded last.
-let latest: Entry | null = null
+let latest: UndoEntry | undefined
 
-export async function runUndoable(a: MailAction, targets: ActionTarget[]): Promise<boolean> {
-  let patch: Patch
-  try {
-    patch = await applyWithPatch(a, targets)
-  } catch {
+export async function runUndoable(a: MailAction, targets: ActionTarget[]): Promise<ActionTarget[]> {
+  const { succeeded, failed, undo } = await applyWithPatch(a, targets)
+  if (!succeeded.length) {
+    if (!failed.length) return succeeded
     toast.error(`Couldn't ${actionVerb(a)}. Try again.`)
-    return false
+    return succeeded
   }
-  latest = { a, targets, patch }
-  toast(ACTION_TEXT(a, targets.length), {
+  latest = undo
+  const done = ACTION_TEXT(a, succeeded.length)
+  toast(failed.length ? `${done} · ${failed.length} failed` : done, {
     id: 'undo',
     duration: 6000,
-    action: { label: 'Undo', onClick: () => void undoLatest() },
+    action: undo ? { label: 'Undo', onClick: () => void undoLatest() } : undefined,
   })
-  return true
+  return succeeded
 }
 
 export async function undoLatest(): Promise<void> {
   const entry = latest
   if (!entry) return
-  latest = null
-  try {
-    await revertAction(entry.a, entry.targets, entry.patch)
-  } catch {
+  latest = undefined
+  const remaining = await revertAction(entry)
+  if (remaining) {
     // Keep it retryable unless a newer action has taken the slot meanwhile.
-    latest ??= entry
+    latest ??= remaining
     toast.error("Couldn't undo. Try again.")
     return
   }

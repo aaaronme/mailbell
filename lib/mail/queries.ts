@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import {
   queryOptions,
   type InfiniteData,
@@ -9,10 +9,12 @@ import {
 } from '@tanstack/react-query'
 import { getOpenThread, listLabels, listThreadPage, type GmailLabel, type ThreadRow } from '../api/mailbox'
 import { parseThreadUrl } from '../api/gmail'
+import { quotaMeter } from '../api/quotaMeter'
+import { FAST_POLL_MS } from '../fastPoll'
 import type { MailSearch } from './search'
 import { listQuery } from './folders'
 import { useAccounts } from '../useAccounts'
-import { mergeInboxes, toAccountPages, uniqueRows, type AllInboxesPage } from './merge'
+import { lastAccountPage, mergeInboxes, toAccountPages, uniqueRows, type AllInboxesPage } from './merge'
 
 // Every list key carries its folder at index 3; optimistic patching in
 // actions.ts relies on that.
@@ -72,6 +74,7 @@ export interface ThreadListResult {
   isFetchingNextPage: boolean
   isPending: boolean
   error: unknown
+  retryingAccounts?: boolean
 }
 
 // Per account: a token to continue from, undefined for its first page, null to
@@ -83,15 +86,26 @@ type AllPageParam = Record<string, string | null | undefined>
 export const allInboxesKey = (query: ReturnType<typeof listQuery>, accounts: string[]) =>
   [...mailKeys.list('all', 'INBOX', query), accounts] as const
 
-// Search in All inboxes searches every account. A failed account counts as
-// exhausted so the others still show, unless none answer at all.
+const failedAccounts = (pages: AllInboxesPage[], accounts: string[]) =>
+  accounts.filter((account) => lastAccountPage(pages, account)?.failed?.includes(account))
+
 function useAllInboxes(search: MailSearch, enabled: boolean): ThreadListResult {
   const queryClient = useQueryClient()
   const query = listQuery('INBOX', { category: search.cat, q: search.q, unread: search.unread })
   const accountsQuery = useAccounts()
-  const accounts = useMemo(() => (accountsQuery.data ?? []).map((it) => it.email), [accountsQuery.data])
+  const accounts = useMemo(
+    () => (accountsQuery.data ?? []).filter((it) => !it.needsReauth).map((it) => it.email),
+    [accountsQuery.data],
+  )
   const select = useCallback(
-    (data: InfiniteData<AllInboxesPage, AllPageParam>) => mergeInboxes(toAccountPages(data.pages, accounts)).rows,
+    (data: InfiniteData<AllInboxesPage, AllPageParam>) => {
+      const merged = toAccountPages(data.pages, accounts)
+      return {
+        rows: mergeInboxes(merged).rows,
+        canPage: merged.some((it) => !it.exhausted),
+        retryingAccounts: failedAccounts(data.pages, accounts).length > 0,
+      }
+    },
     [accounts],
   )
   const result = useInfiniteQuery({
@@ -106,10 +120,11 @@ function useAllInboxes(search: MailSearch, enabled: boolean): ThreadListResult {
       }
       return {
         rows: settled.flatMap((it) => (it.status === 'fulfilled' ? it.value.rows : [])),
+        failed: asked.filter((_, i) => settled[i]?.status === 'rejected'),
         tokens: Object.fromEntries(
           asked.map((it, i) => {
             const page = settled[i]!
-            return [it, page.status === 'fulfilled' ? (page.value.nextPageToken ?? null) : null]
+            return [it, page.status === 'fulfilled' ? (page.value.nextPageToken ?? null) : (pageParam[it] ?? null)]
           }),
         ),
       }
@@ -118,14 +133,15 @@ function useAllInboxes(search: MailSearch, enabled: boolean): ThreadListResult {
     getNextPageParam: (_last, pages): AllPageParam | undefined => {
       const merged = toAccountPages(pages, accounts)
       const open = merged.filter((it) => !it.exhausted).map((it) => it.account)
-      if (!open.length) return undefined
       const { limiting } = mergeInboxes(merged)
       // limiting is empty only when a date is unparseable (NaN never equals the cutoff); page everything open rather than stall.
-      const next = limiting.length ? limiting : open
+      const retry = failedAccounts(pages, accounts).filter((account) => !quotaMeter.paused(account))
+      const next = new Set([...(limiting.length ? limiting : open), ...retry])
+      if (!next.size) return undefined
       return Object.fromEntries(
         accounts.map((account) => [
           account,
-          next.includes(account) ? pages.findLast((it) => it.tokens[account])!.tokens[account] : null,
+          next.has(account) ? (lastAccountPage(pages, account)?.tokens[account] ?? undefined) : null,
         ]),
       )
     },
@@ -147,13 +163,24 @@ function useAllInboxes(search: MailSearch, enabled: boolean): ThreadListResult {
     enabled: enabled && accountsQuery.isSuccess,
     ...LIVE_LIST,
   })
+  const { data, fetchNextPage, isFetching } = result
+  useEffect(() => {
+    if (!enabled || !data?.retryingAccounts || isFetching) return
+    // Retry on a timer even when the healthy accounts have no more pages.
+    const retry = setInterval(() => {
+      if (document.visibilityState === 'visible') void fetchNextPage({ cancelRefetch: false })
+    }, FAST_POLL_MS)
+    return () => clearInterval(retry)
+  }, [enabled, data?.retryingAccounts, isFetching, fetchNextPage])
   return {
-    rows: result.data ?? NO_LIST,
-    hasNextPage: result.hasNextPage,
-    fetchNextPage: () => void result.fetchNextPage(),
+    rows: data?.rows ?? NO_LIST,
+    // A failed account on its own must not re-arm the scroll sentinel.
+    hasNextPage: result.hasNextPage && !!data?.canPage,
+    fetchNextPage: () => void fetchNextPage({ cancelRefetch: false }),
     isFetchingNextPage: result.isFetchingNextPage,
     isPending: result.isPending,
     error: result.error,
+    retryingAccounts: data?.retryingAccounts,
   }
 }
 

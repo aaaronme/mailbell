@@ -3,12 +3,14 @@ import { renderHook } from 'vitest-browser-react'
 import { createElement, type ReactNode } from 'react'
 import { fakeBrowser } from '@webext-core/fake-browser'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { ThreadRow } from '../api/mailbox'
+import { listThreadPage, type ThreadRow } from '../api/mailbox'
 import { setTokenSource } from '../api/gmail'
+import { FAST_POLL_MS } from '../fastPoll'
 import { listQuery } from './folders'
 import { allInboxesKey, mailKeys, useThreadList } from './queries'
 
 vi.stubGlobal('browser', fakeBrowser)
+vi.mock('../api/mailbox', { spy: true })
 
 const A = 'a@example.com'
 const B = 'b@example.com'
@@ -69,5 +71,43 @@ describe('useThreadList', () => {
     const { result } = await mount(new QueryClient(), A)
     await vi.waitFor(() => expect(result.current.isPending).toBe(true))
     expect(result.current.rows).toEqual([])
+  })
+
+  it.each([true, false])('recovers a failed account when healthy accounts have more pages: %s', async (canPage) => {
+    let online = false
+    let retry: (() => void) | undefined
+    const setInterval = globalThis.setInterval.bind(globalThis)
+    const timer = vi.spyOn(globalThis, 'setInterval').mockImplementation((handler, delay, ...args) => {
+      if (typeof handler === 'function' && delay === FAST_POLL_MS) retry = () => handler(...args)
+      return setInterval(handler, delay, ...args)
+    })
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listThreadPage).mockImplementation(async (account, _query, token) => {
+      if (account === B) {
+        if (!online) throw new Error('temporary account failure')
+        return { rows: [row(B, 'b1', 2)] }
+      }
+      return token
+        ? { rows: [row(A, 'a2', 3)] }
+        : { rows: [row(A, 'a1', 1)], nextPageToken: canPage ? 'next' : undefined }
+    })
+    try {
+      const { result } = await mount(new QueryClient({ defaultOptions: { queries: { retry: false } } }), 'all')
+      await vi.waitFor(() => expect(result.current.retryingAccounts).toBe(true))
+      expect(urls(result.current.rows)).toEqual([`${A}/a1`])
+      expect(result.current.hasNextPage).toBe(canPage)
+      online = true
+      if (canPage) result.current.fetchNextPage()
+      else {
+        await vi.waitFor(() => expect(retry).toBeTypeOf('function'))
+        retry!()
+      }
+      await vi.waitFor(() => expect(urls(result.current.rows)).toContain(`${B}/b1`))
+      expect(result.current.retryingAccounts).toBe(false)
+    } finally {
+      timer.mockRestore()
+      visibility.mockRestore()
+      vi.mocked(listThreadPage).mockRestore()
+    }
   })
 })

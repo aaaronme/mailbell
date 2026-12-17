@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAccessToken } from '../auth/oauth'
 import { setTokenSource, type GmailMessage } from './gmail'
-import { decodeEntities, getThreadRowWithLabels, listHistory, listThreadPage, modifyThreads } from './mailbox'
+import { decodeEntities, getThreadRowWithLabels, listHistory, listThreadPage, modifyThread, modifyMessage } from './mailbox'
 import { answerBatches } from './batch.testing'
 
 function msg(id: string, date: number, from: string, labels: string[], contentType: string): GmailMessage {
@@ -166,10 +166,13 @@ describe('mailbox api', () => {
     expect(batches.map(([, init]) => String(init?.body).match(/GET /g)!.length)).toEqual([20, 20, 5])
   })
 
-  it('modifyThreads posts each thread', async () => {
-    await modifyThreads('me@gmail.com', ['a', 'b'], ['INBOX'], [])
+  it('modifies thread and message labels', async () => {
+    await modifyThread('me@gmail.com', 'a', ['INBOX'], [])
+    await modifyMessage('me@gmail.com', 'b', ['INBOX'], [])
     const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
-    expect(posts).toHaveLength(2)
+    expect(posts.map(([url]) => new URL(String(url)).pathname.split('/users/me')[1])).toEqual([
+      '/threads/a/modify', '/messages/b/modify',
+    ])
     for (const [, init] of posts) {
       expect(JSON.parse(init.body)).toEqual({ addLabelIds: ['INBOX'], removeLabelIds: [] })
     }

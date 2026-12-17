@@ -25,6 +25,24 @@ describe('settings', () => {
       accounts: { 'a@gmail.com': { notifications: false, sound: 'ping' } },
     })
   })
+
+  it('keeps concurrent global, account, and quiet-hours edits', async () => {
+    await Promise.all([
+      updateSettings({ notifications: false }),
+      updateSettings({ pollMinutes: 5 }),
+      updateSettings({ quietHours: { enabled: true, start: '21:30' } }),
+      updateSettings({ quietHours: { end: '08:30' } }),
+      updateAccountSettings('a@gmail.com', { notifications: false }),
+      updateAccountSettings('a@gmail.com', { sound: 'ping' }),
+      updateAccountSettings('b@gmail.com', { sound: 'bell' }),
+    ])
+    expect(await getSettings()).toMatchObject({
+      notifications: false,
+      pollMinutes: 5,
+      quietHours: { enabled: true, start: '21:30', end: '08:30' },
+      accounts: { 'a@gmail.com': { notifications: false, sound: 'ping' }, 'b@gmail.com': { sound: 'bell' } },
+    })
+  })
 })
 
 describe('notificationSound', () => {

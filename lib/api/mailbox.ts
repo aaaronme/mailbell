@@ -234,19 +234,24 @@ export async function getOpenThread(account: string, threadId: string, signal?: 
   }
 }
 
-export async function modifyThreads(account: string, ids: string[], add: string[], remove: string[]): Promise<void> {
-  await mapLimit(ids, 4, (id) =>
-    gmailFetch(account, `/threads/${id}/modify`, {
-      method: 'POST',
-      body: JSON.stringify({ addLabelIds: add, removeLabelIds: remove }),
-    }),
-  )
+export async function getThreadMessageLabels(account: string, threadId: string) {
+  const thread = await gmailFetch<GmailThread>(account, `/threads/${threadId}?format=minimal`)
+  return thread.messages.map(({ id, labelIds }) => ({ id, labelIds: labelIds ?? [] }))
 }
 
-export async function trashThreads(account: string, ids: string[]): Promise<void> {
-  await mapLimit(ids, 4, (id) => gmailFetch(account, `/threads/${id}/trash`, { method: 'POST' }))
+async function modifyLabels(account: string, path: string, add: string[], remove: string[]): Promise<void> {
+  await gmailFetch(account, path, {
+    method: 'POST',
+    body: JSON.stringify({ addLabelIds: add, removeLabelIds: remove }),
+  })
 }
 
-export async function untrashThreads(account: string, ids: string[]): Promise<void> {
-  await mapLimit(ids, 4, (id) => gmailFetch(account, `/threads/${id}/untrash`, { method: 'POST' }))
+export const modifyThread = (account: string, id: string, add: string[], remove: string[]) =>
+  modifyLabels(account, `/threads/${id}/modify`, add, remove)
+
+export const modifyMessage = (account: string, id: string, add: string[], remove: string[]) =>
+  modifyLabels(account, `/messages/${id}/modify`, add, remove)
+
+export async function setThreadTrashed(account: string, id: string, trashed: boolean): Promise<void> {
+  await gmailFetch(account, `/threads/${id}/${trashed ? 'trash' : 'untrash'}`, { method: 'POST' })
 }

@@ -71,7 +71,7 @@ export function ThreadList({
   const search = route.useSearch()
   const navigate = useNavigate({ from: '/mail' })
   const { account, folder, cat, q, unread, thread } = search
-  const { rows, hasNextPage, fetchNextPage, isFetchingNextPage, isPending, error } = useThreadList(search)
+  const { rows, hasNextPage, fetchNextPage, isFetchingNextPage, isPending, error, retryingAccounts } = useThreadList(search)
   const accounts = useAccounts().data
   const mailboxes = useMemo(
     () => (account === 'all' ? (accounts ?? []).map((it) => it.email) : [account]),
@@ -276,7 +276,10 @@ export function ThreadList({
         {(isPending || isFetchingNextPage) && (
           <p className="p-6 text-center text-sm text-foreground/40">{isPending ? 'Loading…' : 'Loading more…'}</p>
         )}
-        {!isPending && !rows.length && !hasNextPage && (
+        {retryingAccounts && !isFetchingNextPage && (
+          <p className="p-6 text-center text-sm text-foreground/60">Some accounts are temporarily unavailable. Retrying…</p>
+        )}
+        {!isPending && !rows.length && !hasNextPage && !retryingAccounts && (
           <p className="p-6 text-center text-sm text-foreground/40">{error ? "Couldn't load mail" : 'Nothing here'}</p>
         )}
       </div>

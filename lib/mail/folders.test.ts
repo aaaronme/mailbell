@@ -28,6 +28,9 @@ describe('listQuery', () => {
   })
   it('lets a search replace the folder', () => {
     expect(listQuery('INBOX', { q: 'from:bob' })).toEqual({ labelIds: [], q: 'from:bob', includeSpamTrash: false })
+    expect(listQuery('INBOX', { q: 'from:bob', unread: true })).toEqual({
+      labelIds: ['UNREAD'], q: 'from:bob', includeSpamTrash: false,
+    })
   })
 })
 

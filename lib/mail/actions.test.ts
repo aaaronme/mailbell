@@ -3,6 +3,7 @@ import { getAccessToken } from '../auth/oauth'
 import { setTokenSource } from '../api/gmail'
 import type { ThreadRow } from '../api/mailbox'
 import type { AllInboxesPage } from './merge'
+import { listQuery } from './folders'
 
 vi.mock('@/lib/messager', () => ({ bgMessager: { sendMessage: vi.fn(async () => undefined) } }))
 
@@ -50,26 +51,6 @@ describe('actions', () => {
     })
   })
 
-  it('inverts each action', () => {
-    expect(mod.labelOps(mod.inverse({ kind: 'archive' }))).toEqual({ add: ['INBOX'], remove: [] })
-    expect(mod.inverse({ kind: 'trash' })).toEqual({ kind: 'restore' })
-    expect(mod.inverse({ kind: 'restore' })).toEqual({ kind: 'trash' })
-    expect(mod.inverse({ kind: 'spam' })).toEqual({ kind: 'notSpam' })
-    expect(mod.inverse({ kind: 'notSpam' })).toEqual({ kind: 'spam' })
-    expect(mod.inverse({ kind: 'read' })).toEqual({ kind: 'unread' })
-    expect(mod.inverse({ kind: 'unread' })).toEqual({ kind: 'read' })
-    expect(mod.inverse({ kind: 'star' })).toEqual({ kind: 'unstar' })
-    expect(mod.inverse({ kind: 'unstar' })).toEqual({ kind: 'star' })
-    expect(mod.inverse({ kind: 'label', labelId: 'L', name: 'X' })).toEqual({ kind: 'unlabel', labelId: 'L', name: 'X' })
-    expect(mod.inverse({ kind: 'unlabel', labelId: 'L', name: 'X' })).toEqual({ kind: 'label', labelId: 'L', name: 'X' })
-    expect(mod.inverse({ kind: 'move', labelId: 'L', name: 'X', from: 'INBOX' })).toEqual({
-      kind: 'move',
-      labelId: 'INBOX',
-      name: 'INBOX',
-      from: 'L',
-    })
-  })
-
   it('words the toast', () => {
     expect(mod.ACTION_TEXT({ kind: 'archive' }, 1)).toBe('Archived')
     expect(mod.ACTION_TEXT({ kind: 'trash' }, 3)).toBe('Moved to Trash · 3 conversations')
@@ -95,6 +76,7 @@ describe('actions', () => {
     fetchMock.mockImplementation(() => new Promise<Response>((res) => (release = res)))
     const done = mod.applyAction({ kind: 'archive' }, [target('A')])
     await vi.waitFor(() => expect(cachedIds()).toEqual(['B']))
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
     release(Response.json({}))
     await done
     expect(cachedIds()).toEqual(['B'])
@@ -105,6 +87,22 @@ describe('actions', () => {
     await mod.applyAction({ kind: 'read' }, [target('A')])
     const data = queryClient.getQueryData<{ pages: { rows: ThreadRow[] }[] }>(listKey())!
     expect(data.pages[0]!.rows[0]!.labelIds).toEqual(['INBOX'])
+  })
+
+  it('removes a trashed conversation from All mail as soon as it succeeds', async () => {
+    const all = mailKeys.list('me@gmail.com', 'ALL', listQuery('ALL', {}))
+    seed([row('A')], all)
+    await mod.applyAction({ kind: 'trash' }, [target('A')])
+    expect(cachedIds(all)).toEqual([])
+  })
+
+  it('removes a marked conversation from Unread while keeping it in Inbox', async () => {
+    const unread = mailKeys.list('me@gmail.com', 'INBOX', listQuery('INBOX', { unread: true }))
+    seed([row('A')], unread)
+    seed([row('A')])
+    await mod.applyAction({ kind: 'read' }, [target('A')])
+    expect(cachedIds(unread)).toEqual([])
+    expect(cachedIds()).toEqual(['A'])
   })
 
   it('patches the open thread too', async () => {
@@ -127,7 +125,7 @@ describe('actions', () => {
     fetchMock.mockImplementation(async () => (n++ === 0 ? Response.json({}) : new Response('no', { status: 500 })))
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     await expect(mod.applyAction({ kind: 'archive' }, [target('A'), target('B')])).rejects.toThrow()
-    expect(cachedIds()).toEqual(['A', 'B'])
+    expect(cachedIds()).toEqual(['B'])
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['mail', 'list'] })
   })
 
@@ -210,9 +208,10 @@ describe('actions', () => {
       mergeInboxes(
         toAccountPages(queryClient.getQueryData<{ pages: AllInboxesPage[] }>(key)!.pages, ['a@x.com', 'b@x.com']),
       ).rows.map((r) => r.threadId)
-    const patch = await mod.applyWithPatch({ kind: 'archive' }, [target('A', 'a@x.com')])
+    fetchMock.mockResolvedValueOnce(Response.json({ messages: [{ id: 'mA', labelIds: ['INBOX'] }] }))
+    const { undo } = await mod.applyWithPatch({ kind: 'archive' }, [target('A', 'a@x.com')])
     expect(merged()).toEqual(['B'])
-    await mod.revertAction({ kind: 'archive' }, [target('A', 'a@x.com')], patch)
+    await mod.revertAction(undo!)
     expect(merged()).toEqual(['A', 'B'])
   })
 

@@ -3,6 +3,7 @@ import { parseThreadUrl } from '@/lib/api/gmail'
 import { removesFromFolder, type ActionTarget, type MailAction } from '@/lib/mail/actions'
 import { useOpenThread, useThreadList } from '@/lib/mail/queries'
 import { runUndoable } from '@/lib/mail/undo'
+import { useRef } from 'react'
 
 const route = getRouteApi('/mail')
 
@@ -14,7 +15,7 @@ export function useMailActions({
   keepUnread,
 }: {
   checked: Set<string>
-  onCheckedChange: (next: Set<string>) => void
+  onCheckedChange: React.Dispatch<React.SetStateAction<Set<string>>>
   keepUnread: () => void
 }) {
   const search = route.useSearch()
@@ -23,6 +24,7 @@ export function useMailActions({
   const router = useRouter()
   const { rows } = useThreadList(search)
   const open = useOpenThread(url)
+  const running = useRef(false)
   const parsed = url ? parseThreadUrl(url) : null
 
   const here: ActionTarget[] = url && parsed ? [{ ...parsed, url }] : []
@@ -44,14 +46,18 @@ export function useMailActions({
   }
 
   const run = async (action: MailAction) => {
-    if (!targets.length) return
-    if (action.kind === 'unread' && targets.some((it) => it.url === url)) keepUnread()
-    const ok = await runUndoable(action, targets)
-    if (!ok || !removesFromFolder(action, folder)) return
-    if (picked.length) onCheckedChange(new Set())
-    const gone = new Set(targets.map((it) => it.url))
-    // Only while the acted-on thread is still the open one.
-    if (url && gone.has(url) && router.state.location.search.thread === url) advance(url, gone)
+    if (!targets.length || running.current) return
+    running.current = true
+    try {
+      if (action.kind === 'unread' && targets.some((it) => it.url === url)) keepUnread()
+      const succeeded = await runUndoable(action, targets)
+      if (!succeeded.length || !removesFromFolder(action, folder)) return
+      const gone = new Set(succeeded.map((it) => it.url))
+      if (picked.length) onCheckedChange((current) => new Set([...current].filter((it) => !gone.has(it))))
+      if (url && gone.has(url) && router.state.location.search.thread === url) advance(url, gone)
+    } finally {
+      running.current = false
+    }
   }
 
   // Trash and Spam have no Inbox to archive out of.

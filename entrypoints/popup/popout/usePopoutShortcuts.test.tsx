@@ -5,11 +5,12 @@ import { fakeBrowser } from '@webext-core/fake-browser'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { answerBatches } from '@/lib/api/batch.testing'
+import type { ActionTarget, MailAction } from '@/lib/mail/actions'
 
 vi.stubGlobal('browser', fakeBrowser)
 vi.stubGlobal('chrome', fakeBrowser)
 vi.mock('@/lib/mail/undo', () => ({
-  runUndoable: vi.fn(async () => true),
+  runUndoable: vi.fn(async (_action: MailAction, targets: ActionTarget[]) => targets),
   runSilent: vi.fn(async () => undefined),
   undoLatest: vi.fn(async () => undefined),
 }))
