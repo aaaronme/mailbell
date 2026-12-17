@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { playwright } from '@vitest/browser-playwright'
 
@@ -9,6 +9,7 @@ process.env.TZ = 'Asia/Singapore'
 export default defineConfig({
   plugins: [react()],
   test: {
+    exclude: [...configDefaults.exclude, '**/.claude/**'],
     browser: {
       enabled: true,
       provider: playwright(),
@@ -22,6 +23,7 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    entries: ['entrypoints/popup/index.html', '{components,entrypoints,lib}/**/*.test.{ts,tsx}'],
     include: ['@webext-core/fake-browser'],
   },
 })

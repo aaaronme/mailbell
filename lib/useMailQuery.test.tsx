@@ -54,6 +54,9 @@ describe('useMailQuery', () => {
     )
     await expect.element(screen.getByTestId('probe')).toHaveTextContent('"accounts":[]')
 
+    // The tab refreshes Gmail through history when the background signals a poll.
+    const tabThreadKey = ['mail', 'thread', 'me@example.com', 't1']
+    queryClient.setQueryData(tabThreadKey, { id: 't1' })
     const threads = [{ url: 'https://mail.google.com/1' }] as any
     await fakeBrowser.storage.local.set({ accounts: ['me@example.com'], threads })
     await queryClient.invalidateQueries({ queryKey: mailQueryKey })
@@ -61,5 +64,6 @@ describe('useMailQuery', () => {
     await expect
       .element(screen.getByTestId('probe'))
       .toHaveTextContent(JSON.stringify({ accounts: ['me@example.com'], threads }))
+    expect(queryClient.getQueryState(tabThreadKey)?.isInvalidated).toBe(false)
   })
 })

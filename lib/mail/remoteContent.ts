@@ -241,29 +241,28 @@ export function blockCssUrls(css: string, mode: 'all' | 'trackers' = 'all'): { c
   return { css: out, blocked }
 }
 
-const TRUSTED_KEY = 'trustedSenders'
+export const LEGACY_TRUSTED_SENDERS_KEY = 'trustedSenders'
 
-type TrustedStore = Record<string, string[]>
+const addressKey = (email: string) => email.trim().toLowerCase()
 
-export async function getTrustedSenders(account: string): Promise<Set<string>> {
-  const { [TRUSTED_KEY]: stored } = await browser.storage.local.get<Record<string, TrustedStore>>(TRUSTED_KEY)
-  return new Set(stored?.[account])
+export const trustedSenderKey = (account: string, email: string) =>
+  `trustedSender:${JSON.stringify([addressKey(account), addressKey(email)])}`
+
+export async function isTrustedSender(account: string, email: string): Promise<boolean> {
+  if (!addressKey(email)) return false
+  const key = trustedSenderKey(account, email)
+  const stored = await browser.storage.local.get([key, LEGACY_TRUSTED_SENDERS_KEY])
+  if (stored[key] === true) return true
+  const legacy = stored[LEGACY_TRUSTED_SENDERS_KEY] as Record<string, string[]> | undefined
+  return Object.entries(legacy ?? {}).some(([owner, senders]) =>
+    addressKey(owner) === addressKey(account) && senders.some((sender) => addressKey(sender) === addressKey(email)),
+  )
 }
 
-// Read-modify-write, chained so two quick calls in this context don't lose one.
-let writeChain: Promise<unknown> = Promise.resolve()
-
-export function trustSender(account: string, email: string): Promise<void> {
-  const run = async () => {
-    const { [TRUSTED_KEY]: stored } = await browser.storage.local.get<Record<string, TrustedStore>>(TRUSTED_KEY)
-    const all = stored ?? {}
-    const senders = new Set(all[account])
-    senders.add(email.trim().toLowerCase())
-    await browser.storage.local.set({ [TRUSTED_KEY]: { ...all, [account]: [...senders] } })
-  }
-  const result = writeChain.then(run, run)
-  writeChain = result.catch(() => {})
-  return result
+// Independent keys let the popup and the mail tab save different senders at once.
+export async function trustSender(account: string, email: string): Promise<void> {
+  if (!addressKey(email)) return
+  await browser.storage.local.set({ [trustedSenderKey(account, email)]: true })
 }
 
 export function shouldShowRemote(

@@ -58,7 +58,7 @@ function start() {
   }
 
   function connectToServiceWorker() {
-    const port = browser.runtime.connect({ name: 'popup' })
+    const port = browser.runtime.connect({ name: isPopoutTab ? 'mail-tab' : 'popup' })
     port.onDisconnect.addListener(async () => {
       await debugLog('popup: service worker port disconnected, reconnecting in', RECONNECT_DELAY_MS, 'ms')
       setTimeout(() => {

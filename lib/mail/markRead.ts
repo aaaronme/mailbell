@@ -16,17 +16,18 @@ export interface MarkRead {
 export function useMarkRead(thread: OpenThread | undefined, mode: Settings['markRead']): MarkRead {
   const latest = useRef(thread)
   latest.current = thread
-  const marked = useRef<string | undefined>(undefined)
+  const marked = useRef<{ url: string } | undefined>(undefined)
   const url = thread?.url
 
   const mark = useCallback(() => {
     const it = latest.current
     const parsed = it && parseThreadUrl(it.url)
-    if (!it || !parsed || marked.current === it.url || !it.labelIds.includes('UNREAD')) return
-    marked.current = it.url
+    if (!it || !parsed || marked.current?.url === it.url || !it.labelIds.includes('UNREAD')) return
+    const attempt = { url: it.url }
+    marked.current = attempt
     void runSilent({ kind: 'read' }, [{ account: it.account, threadId: parsed.threadId, url: it.url }]).catch(() => {
       // Retryable by the next engage.
-      marked.current = undefined
+      if (marked.current === attempt) marked.current = undefined
     })
   }, [])
 
@@ -48,7 +49,8 @@ export function useMarkRead(thread: OpenThread | undefined, mode: Settings['mark
   }, [mode, mark])
   // The reader chose to leave this selection unread; nothing marks it again.
   const keepUnread = useCallback(() => {
-    marked.current = latest.current?.url
+    const url = latest.current?.url
+    if (url) marked.current = { url }
   }, [])
   return { engage, keepUnread }
 }

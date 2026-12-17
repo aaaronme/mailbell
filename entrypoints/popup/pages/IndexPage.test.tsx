@@ -48,6 +48,32 @@ describe('IndexPage', () => {
     expect(headers).toEqual(['a@example.com2', 'b@example.com0'])
   })
 
+  it('keeps Delete in the same position when the last email from a sender remains', async () => {
+    const account = 'a@example.com'
+    const threads = ['a1', 'a2'].map((url) => ({ ...makeThread(url), account }))
+    await fakeBrowser.storage.local.set({ accounts: [account], threads })
+    const send = vi.spyOn(bgMessager, 'sendMessage').mockImplementation(async () => {
+      await fakeBrowser.storage.local.set({ threads: threads.slice(1) })
+    })
+    try {
+      const screen = await render(
+        <QueryClientProvider client={new QueryClient()}>
+          <RouterProvider router={createAppRouter(['/'])} />
+        </QueryClientProvider>,
+      )
+      const row = (url: string) => screen.container.querySelector<HTMLElement>(`[data-mail-row="${url}"]`)
+      const slots = () => row('a2')!.querySelector('[title="Delete (#)"]')!.parentElement!.childElementCount
+      await vi.waitFor(() => expect(row('a2')).not.toBeNull())
+      const before = slots()
+      row('a1')!.focus()
+      await screen.getByTitle('Delete (#)').first().click()
+      await vi.waitFor(() => expect(row('a1')).toBeNull())
+      expect(slots()).toBe(before)
+    } finally {
+      send.mockRestore()
+    }
+  })
+
   it("opens an account's own inbox from its heading, not the first account's", async () => {
     await browser.storage.local.set({ accounts: ['a@example.com', 'b@example.com'], threads: [] })
     const openTab = vi.spyOn(fakeBrowser.tabs, 'create').mockResolvedValue({} as never)

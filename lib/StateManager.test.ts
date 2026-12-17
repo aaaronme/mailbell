@@ -175,16 +175,70 @@ describe('StateManager', () => {
       expect(api.markAsRead).toBeCalledWith(feed.url)
     })
 
-    it('markAsRead re-syncs via fetchThreads when the api call fails', async () => {
+    it('reports a failed mark as read and leaves the thread unread', async () => {
       const stateManager = new StateManager(api)
       await seedOneThread(stateManager)
       api.markAsRead.mockImplementation(async () => {
         throw new Error('network error')
       })
-      await stateManager.markAsRead(feed.url)
-      // fetchThreads() is fired-and-forgotten from the rejection handler; flush microtasks.
-      await new Promise((r) => setTimeout(r, 0))
-      expect(api.getAllRSS).toBeCalledTimes(2)
+      await expect(stateManager.markAsRead(feed.url)).rejects.toThrow('network error')
+      expect(stateManager.getUnreadThreads().map((it) => it.url)).toEqual([feed.url])
+      await vi.waitFor(() => expect(api.getAllRSS).toBeCalledTimes(2))
+    })
+
+    it('keeps the thread unread until Gmail confirms the change', async () => {
+      const stateManager = new StateManager(api)
+      await seedOneThread(stateManager)
+      const confirmation = Promise.withResolvers<void>()
+      api.markAsRead.mockReturnValue(confirmation.promise)
+
+      const marking = stateManager.markAsRead(feed.url)
+      await vi.waitFor(() => expect(api.markAsRead).toHaveBeenCalledWith(feed.url))
+      expect(stateManager.getUnreadThreads().map((it) => it.url)).toEqual([feed.url])
+      confirmation.resolve()
+      await marking
+      expect(stateManager.getUnreadThreads()).toEqual([])
+    })
+
+    it('keeps a viewed thread unread if marking it read fails', async () => {
+      const stateManager = new StateManager(api)
+      await seedOneThread(stateManager)
+      api.markAsRead.mockRejectedValue(new Error('offline'))
+
+      await expect(stateManager.viewed(feed.url)).rejects.toThrow('offline')
+      await stateManager.clearViewed()
+      expect(stateManager.getUnreadThreads().map((it) => it.url)).toEqual([feed.url])
+    })
+
+    it('keeps the cached inbox available if the worker restarts offline', async () => {
+      await seedOneThread(new StateManager(api))
+      const restarted = new StateManager(api)
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      try {
+        await restarted.restore()
+        api.markAsRead.mockRejectedValue(new Error('offline'))
+        await expect(restarted.viewed(feed.url)).rejects.toThrow('offline')
+        const { accounts, isLoggedIn } = await browser.storage.local.get(['accounts', 'isLoggedIn'])
+        expect(accounts).toEqual(['test@test.com'])
+        expect(isLoggedIn).toBe(true)
+      } finally {
+        online.mockRestore()
+      }
+    })
+
+    it('removes a successfully read thread when the popup closes before Gmail replies', async () => {
+      const stateManager = new StateManager(api)
+      await seedOneThread(stateManager)
+      const confirmation = Promise.withResolvers<void>()
+      api.markAsRead.mockReturnValue(confirmation.promise)
+
+      const viewing = stateManager.viewed(feed.url)
+      await vi.waitFor(() => expect(api.markAsRead).toHaveBeenCalledWith(feed.url))
+      await stateManager.clearViewed()
+      expect(stateManager.getUnreadThreads().map((it) => it.url)).toEqual([feed.url])
+      confirmation.resolve()
+      await viewing
+      expect(stateManager.threads).toEqual([])
     })
 
     it('markAsRead still resolves and keeps the mutation when a listener throws', async () => {
@@ -259,7 +313,7 @@ describe('StateManager', () => {
       stateManager.on(async () => {
         seenAsNew.push(stateManager.getNewThreads().map((t) => t.url))
       })
-      await stateManager.markAsRead(feed.url)
+      await expect(stateManager.markAsRead(feed.url)).rejects.toThrow('403')
       await vi.waitFor(() => expect(stateManager.threads.map((t) => t.url)).toEqual([feed.url]))
       expect(seenAsNew.flat()).toEqual([])
     })
@@ -306,7 +360,7 @@ describe('StateManager', () => {
         expect(api[action]).toBeCalledWith(secondFeed.url)
       })
 
-      it('refetches when one of the calls fails, so that mail comes back', async () => {
+      it('reports a partial failure and removes only the confirmed threads', async () => {
         const stateManager = new StateManager(api)
         await seedTwo(stateManager)
         api.archive.mockImplementation(async (url) => {
@@ -316,8 +370,8 @@ describe('StateManager', () => {
         api.getAllRSS.mockImplementation(
           async () => [{ email: 'test@test.com', feeds: [secondFeed] }] satisfies RSSInfo[],
         )
-        await stateManager.archiveAll([feed.url, secondFeed.url])
-        await vi.waitFor(() => expect(stateManager.threads.map((t) => t.url)).toEqual([secondFeed.url]))
+        await expect(stateManager.archiveAll([feed.url, secondFeed.url])).rejects.toThrow('503')
+        expect(stateManager.threads.map((t) => t.url)).toEqual([secondFeed.url])
       })
     })
 

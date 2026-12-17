@@ -1,5 +1,5 @@
 import { sortBy, uniqBy } from 'es-toolkit'
-import { CURRENT_EXTRACT_VERSION, type Feed, type RSSInfo, type ThreadMail } from './api/gmail'
+import { CURRENT_EXTRACT_VERSION, mapLimit, type Feed, type RSSInfo, type ThreadMail } from './api/gmail'
 import { debugLog } from './debugLog'
 
 export interface EmailThread extends Feed, ThreadMail {
@@ -27,6 +27,7 @@ export class StateManager {
   threads: EmailThread[] = []
   notifiedEmails: Set<string> = new Set()
   viewedEmails: Set<string> = new Set()
+  private pendingViews = new Map<string, Promise<void>>()
 
   constructor(private readonly api: GmailApi) {}
 
@@ -88,20 +89,23 @@ export class StateManager {
   // The background doesn't await this before registering its listeners, so
   // everything that reads or writes notifiedEmails waits on it instead.
   //
-  // It restores the threads too: their mail is stored only there (the inbox
-  // cache keeps just the list), so a fresh worker keeps every unchanged thread
-  // instead of downloading it again.
+  // Restore the whole inbox snapshot so a fresh worker can serve it offline.
+  // The inbox cache only stores the list and cannot supply message bodies.
   private restored: Promise<void> = Promise.resolve()
   restore() {
     this.restored = browser.storage.local
-      .get<{ notifiedEmails?: string[]; threads?: EmailThread[] }>(['notifiedEmails', 'threads'])
-      .then(({ notifiedEmails, threads }) => {
+      .get<{ notifiedEmails?: string[]; threads?: EmailThread[]; accounts?: string[]; isLoggedIn?: boolean }>(
+        ['notifiedEmails', 'threads', 'accounts', 'isLoggedIn'],
+      )
+      .then(({ notifiedEmails, threads, accounts, isLoggedIn }) => {
         if (Array.isArray(notifiedEmails)) {
           this.notifiedEmails = new Set(notifiedEmails)
         }
         if (Array.isArray(threads)) {
           this.threads = threads
         }
+        if (Array.isArray(accounts)) this.accounts = accounts
+        if (typeof isLoggedIn === 'boolean') this.isLoggedIn = isLoggedIn
       })
     return this.restored
   }
@@ -110,7 +114,7 @@ export class StateManager {
     return this.threads.filter((it) => !this.notifiedEmails.has(it.url))
   }
   getUnreadThreads() {
-    return this.threads.filter((it) => !this.viewedEmails.has(it.url))
+    return this.threads.filter((it) => !this.viewedEmails.has(it.url) || this.pendingViews.has(it.url))
   }
 
   // One fetch at a time: two overlapping ones (a poll and the popup opening)
@@ -130,6 +134,7 @@ export class StateManager {
     }
     try {
       await this.restored
+      const threadsBefore = this.threads
       const wasLoggedIn = this.isLoggedIn
       this.isLoggedIn = await this.api.checkLoginStatus()
       // Only changes: with no account this runs every poll, and would fill
@@ -173,10 +178,9 @@ export class StateManager {
       // (fired by every mail click) wrote it out, the popup re-rendered with
       // zero threads, and DetailPage's "thread disappeared" effect bounced
       // the just-opened detail view straight back to the list.
-      const threadsBefore = this.threads
       const keptThreads = force
         ? []
-        : threadsBefore.filter(
+        : this.threads.filter(
             (t) =>
               // A thread extracted by other code is never usable, whatever else
               // is true of it: contentHtml is not a plain copy of the source, it
@@ -226,11 +230,8 @@ export class StateManager {
         }
         return [{ ...it, ...result.value } satisfies EmailThread]
       })
-      // Actions that landed while the detail fetches were in flight
-      // (markAsRead, archive, delete, clearViewed on popup close) filtered
-      // this.threads immediately - don't resurrect what they removed, neither
-      // from the pre-fetch snapshot nor from an RSS response that may predate
-      // the action.
+      // The inbox response can predate any action that completed during this
+      // poll, including before getAllRSS returned.
       const currentUrls = new Set(this.threads.map((t) => t.url))
       const removedUrls = new Set(threadsBefore.filter((t) => !currentUrls.has(t.url)).map((t) => t.url))
       this.threads = uniqBy([...keptThreads, ...newThreads], (it) => it.url)
@@ -251,7 +252,7 @@ export class StateManager {
   }
   async clearViewed() {
     await this.restored
-    this.threads = this.threads.filter((t) => !this.viewedEmails.has(t.url))
+    this.threads = this.threads.filter((t) => !this.viewedEmails.has(t.url) || this.pendingViews.has(t.url))
     this.viewedEmails.clear()
     await this.notify()
   }
@@ -261,20 +262,36 @@ export class StateManager {
   }
   async markAsUnread(url: string) {
     await this.restored
+    await this.pendingViews.get(url)?.catch(() => {})
+    await this.api.markAsUnread(url)
     this.viewedEmails.delete(url)
-    this.api.markAsUnread(url).catch((err) => {
-      void debugLog('markAsUnread: failed ->', err)
-      void this.fetchThreads().catch(() => {})
-    })
     await this.notify()
   }
   async viewed(url: string) {
     await this.restored
     this.viewedEmails.add(url)
-    this.api.markAsRead(url).catch((err) => {
+    const pending = this.pendingViews.get(url)
+    if (pending) return pending
+    const run = this.finishViewing(url)
+    this.pendingViews.set(url, run)
+    return run
+  }
+  private async finishViewing(url: string) {
+    try {
+      await Promise.resolve().then(() => this.api.markAsRead(url))
+    } catch (err) {
+      this.viewedEmails.delete(url)
       void debugLog('viewed: failed ->', err)
       void this.fetchThreads().catch(() => {})
-    })
+      await this.notify()
+      throw err
+    } finally {
+      this.pendingViews.delete(url)
+    }
+    if (!this.viewedEmails.has(url)) {
+      // The popup closed while the request was in flight.
+      this.threads = this.threads.filter((t) => t.url !== url)
+    }
     await this.notify()
   }
   async markAllAsRead(urls: string[]) {
@@ -288,16 +305,24 @@ export class StateManager {
   }
   private async removeAll(urls: string[], action: (url: string) => Promise<void>) {
     await this.restored
-    this.threads = this.threads.filter((t) => !urls.includes(t.url))
-    Promise.allSettled(urls.map(action)).then((results) => {
-      // Some calls failed: refetch so those threads come back instead of
-      // silently vanishing from the list. fetchThreads logs its own failure.
-      if (results.some((it) => it.status === 'rejected')) {
-        void debugLog('action failed ->', results)
-        void this.fetchThreads().catch(() => {})
+    const removed = new Set<string>()
+    const failures: unknown[] = []
+    await mapLimit([...new Set(urls)], 4, async (url) => {
+      try {
+        await action(url)
+        removed.add(url)
+      } catch (err) {
+        failures.push(err)
       }
     })
+    for (const url of removed) this.viewedEmails.delete(url)
+    this.threads = this.threads.filter((t) => !removed.has(t.url))
     await this.notify()
+    if (failures.length) {
+      void debugLog('action failed ->', failures)
+      void this.fetchThreads().catch(() => {})
+      throw failures[0]
+    }
   }
   async refresh() {
     this.viewedEmails.clear()

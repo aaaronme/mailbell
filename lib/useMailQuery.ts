@@ -14,7 +14,7 @@ import type { EmailThread } from './StateManager'
 // a message to background that's expected to have updated it - and every
 // component using this hook re-renders with the fresh value automatically,
 // instead of each call site needing to remember to pull state itself.
-export const mailQueryKey = ['mail'] as const
+export const mailQueryKey = ['popupMail'] as const
 
 // Exported separately from useMailQuery so the detail route's loader can
 // call queryClient.ensureQueryData(...) with this same queryFn - that way

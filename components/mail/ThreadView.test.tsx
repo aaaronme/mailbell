@@ -9,7 +9,7 @@ vi.stubGlobal('browser', fakeBrowser)
 vi.stubGlobal('chrome', fakeBrowser)
 
 const { ThreadView } = await import('./ThreadView')
-const { getTrustedSenders } = await import('@/lib/mail/remoteContent')
+const { isTrustedSender } = await import('@/lib/mail/remoteContent')
 const { getCorrespondents } = await import('@/lib/mail/correspondents')
 
 const ACCOUNT = 'me@gmail.com'
@@ -109,7 +109,7 @@ describe('ThreadView', () => {
     await expect.element(view.getByText("The sender's name shows a different address")).toBeVisible()
     await view.getByRole('button', { name: 'Always show from this sender' }).click()
     await vi.waitFor(() => expect(shadowOf(view.container)?.querySelector('b')?.textContent).toBe('Hi'))
-    expect(await getTrustedSenders(ACCOUNT)).toContain('ann@example.com')
+    expect(await isTrustedSender(ACCOUNT, 'ann@example.com')).toBe(true)
     await view.unmount()
 
     const spam = await renderView(thread({ from: 'support@paypal.com <ann@example.com>', labels: ['SPAM'] }))
@@ -147,10 +147,16 @@ describe('ThreadView', () => {
   })
 
   it('always show from this sender persists', async () => {
-    const view = await renderView(thread({ html: '<img src="https://cdn.example.com/a.png" width="200">' }))
-    await view.getByRole('button', { name: 'Always show from this sender' }).click()
-    await vi.waitFor(async () => expect((await getTrustedSenders(ACCOUNT)).has('ann@example.com')).toBe(true))
-    await expect.element(view.getByText('Images are hidden to protect your privacy')).not.toBeInTheDocument()
+    const html = '<img src="https://cdn.example.com/a.png" width="200">'
+    const view = await renderView(thread({ html }))
+    const secondView = await renderView({ ...thread({ from: 'Ann <ANN@example.com>', html }), url: 't2' })
+    await expect.element(secondView.getByText('Images are hidden to protect your privacy').nth(1)).toBeVisible()
+    await view.getByRole('button', { name: 'Always show from this sender' }).first().click()
+    const image = (container: Element) => shadowOf(container)?.querySelector('img')?.getAttribute('src')
+    await vi.waitFor(() => expect(image(view.container)).toBe('https://cdn.example.com/a.png'))
+    await vi.waitFor(() => expect(image(secondView.container)).toBe('https://cdn.example.com/a.png'))
+    const reopened = await renderView({ ...thread({ html }), url: 't3' })
+    await vi.waitFor(() => expect(image(reopened.container)).toBe('https://cdn.example.com/a.png'))
   })
 
   it('records recipients of mail sent by the account as correspondents', async () => {

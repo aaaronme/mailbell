@@ -15,6 +15,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useShortcuts } from '@/lib/useShortcuts'
 import { ArchiveIcon, BanIcon, ExternalLinkIcon, MailMinusIcon, MailOpenIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
+import { useRef } from 'react'
 
 // Every listed thread from this thread's sender in the same account, this one
 // included: another account may still want that sender's mail.
@@ -37,17 +38,19 @@ export function MailActions({
   shortcuts?: boolean | (() => boolean)
 }) {
   const queryClient = useQueryClient()
-  async function gmailAction(data: GmailAction) {
-    await bgMessager.sendMessage('gmailAction', data)
-    await queryClient.invalidateQueries({ queryKey: mailQueryKey })
-  }
+  const running = useRef(false)
   async function run(done: string, failed: string, data: GmailAction) {
+    if (running.current) return
+    running.current = true
     try {
-      await gmailAction(data)
+      await bgMessager.sendMessage('gmailAction', data)
       toast.success(done)
     } catch (err) {
       console.error(err)
       toast.error(failed)
+    } finally {
+      running.current = false
+      await queryClient.invalidateQueries({ queryKey: mailQueryKey })
     }
   }
   // Removes what the user asked for, whatever kind of unsubscribe it was:
@@ -106,7 +109,7 @@ export function MailActions({
       >
         <MailOpenIcon />
       </Button>
-      {(canUnsubscribe || othersFromSender) && (
+      {canUnsubscribe || othersFromSender ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button size="icon" variant="ghost" title={canUnsubscribe ? 'Unsubscribe' : 'More from this sender'}>
@@ -143,6 +146,8 @@ export function MailActions({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+      ) : (
+        <span aria-hidden="true" className="size-8 shrink-0" />
       )}
       <Button
         size="icon"

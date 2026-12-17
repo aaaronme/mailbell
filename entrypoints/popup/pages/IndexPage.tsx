@@ -156,19 +156,20 @@ function Toolbar() {
     },
   })
 
-  async function markAllAsRead() {
-    try {
+  const markAllAsRead = useMutation({
+    mutationFn: async () => {
       await bgMessager.sendMessage('gmailAction', {
         cmd: 'markAllAsRead',
         urls: (mailQuery.data?.threads ?? []).map((t) => t.url),
       })
-      await queryClient.invalidateQueries({ queryKey: mailQueryKey })
-      toast.success('Marked all as read')
-    } catch (err) {
+    },
+    onSuccess: () => toast.success('Marked all as read'),
+    onError: (err) => {
       console.error(err)
       toast.error("Couldn't mark all as read")
-    }
-  }
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: mailQueryKey }),
+  })
 
   const accounts = mailQuery.data?.accounts ?? []
   const accountLabel = accounts.length === 1 ? accounts[0] : `${accounts.length} accounts`
@@ -211,7 +212,8 @@ function Toolbar() {
           size="icon"
           variant="ghost"
           title={'Mark all as read'}
-          onClick={() => markAllAsRead()}
+          onClick={() => markAllAsRead.mutate()}
+          disabled={markAllAsRead.isPending}
         >
           <MailOpenIcon />
         </Button>
@@ -391,14 +393,12 @@ export function IndexPage() {
   // No client to sign in with: walk through creating one instead.
   const needsSetup = !signedIn && clientQuery.isSuccess && !clientQuery.data
 
-  async function onSelectFeed(thread: EmailThread) {
-    navigate({ to: '/detail/$threadUrl', params: { threadUrl: encodeURIComponent(thread.url) } })
-    if (import.meta.env.PROD) {
-      await bgMessager.sendMessage('gmailAction', {
-        cmd: 'viewed',
-        url: thread.url,
-      })
-    }
+  function onSelectFeed(thread: EmailThread) {
+    void navigate({ to: '/detail/$threadUrl', params: { threadUrl: encodeURIComponent(thread.url) } })
+    void bgMessager.sendMessage('gmailAction', { cmd: 'viewed', url: thread.url }).catch((err) => {
+      console.error(err)
+      toast.error("Couldn't mark as read")
+    })
   }
 
   return (

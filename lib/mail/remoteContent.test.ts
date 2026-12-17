@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeBrowser } from '@webext-core/fake-browser'
-import { blockCssUrls, isTrackerUrl, getTrustedSenders, isTracker, shouldShowRemote, trustSender, TRACKER_HOSTS } from './remoteContent'
+import { blockCssUrls, isTrackerUrl, isTrustedSender, isTracker, shouldShowRemote, trustSender, TRACKER_HOSTS } from './remoteContent'
 
 vi.stubGlobal('browser', fakeBrowser)
 
@@ -129,9 +129,19 @@ describe('trusted senders', () => {
   beforeEach(() => fakeBrowser.reset())
 
   it('stores them per account, case-insensitively', async () => {
-    await trustSender('a@gmail.com', 'Bob@Example.com')
-    await trustSender('a@gmail.com', 'bob@example.com')
-    expect([...(await getTrustedSenders('a@gmail.com'))]).toEqual(['bob@example.com'])
-    expect((await getTrustedSenders('b@gmail.com')).size).toBe(0)
+    await trustSender('A@gmail.com', 'Bob@Example.com')
+    expect(await isTrustedSender('a@gmail.com', 'bob@example.com')).toBe(true)
+    expect(await isTrustedSender('b@gmail.com', 'bob@example.com')).toBe(false)
+  })
+
+  it('keeps legacy preferences when more senders are saved', async () => {
+    await fakeBrowser.storage.local.set({ trustedSenders: { 'a@gmail.com': ['bob@example.com'] } })
+    await Promise.all([
+      trustSender('a@gmail.com', 'ann@example.com'),
+      trustSender('a@gmail.com', 'pat@example.com'),
+    ])
+    for (const sender of ['bob@example.com', 'ann@example.com', 'pat@example.com']) {
+      expect(await isTrustedSender('a@gmail.com', sender)).toBe(true)
+    }
   })
 })

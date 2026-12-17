@@ -109,4 +109,18 @@ describe('useMarkRead', () => {
     view.result.current.engage()
     expect(runSilent).not.toHaveBeenCalled()
   })
+
+  it('preserves the unread choice when a previous auto-read request fails', async () => {
+    const pending = Promise.withResolvers<void>()
+    vi.mocked(runSilent).mockReturnValueOnce(pending.promise)
+    const view = await mount(thread('A'), 'immediate')
+    const next = thread('B')
+    await view.rerender({ t: next, mode: 'delay' })
+    view.result.current.keepUnread()
+
+    pending.reject(new Error('offline'))
+    await vi.advanceTimersByTimeAsync(2000)
+    view.result.current.engage()
+    expect(runSilent).toHaveBeenCalledTimes(1)
+  })
 })

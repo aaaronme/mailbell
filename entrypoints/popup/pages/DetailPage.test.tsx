@@ -139,8 +139,7 @@ describe('DetailPage', () => {
 
   describe('dark mode', () => {
     // The theme decides dark (data-mode on <html>, which applyTheme sets), so
-    // these set it directly and check the mail's own stylesheets: the invert
-    // filter only while dark, the color reset always.
+    // these set it directly and check the mail's own stylesheets.
     let screen: Awaited<ReturnType<typeof render>> | undefined
 
     afterEach(async () => {
@@ -160,9 +159,13 @@ describe('DetailPage', () => {
           .map((rule) => rule.cssText)
           .join('\n')
       await vi.waitUntil(() => css().includes('invert(1)'))
+      expect(getComputedStyle(host).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      const body = host.shadowRoot!.querySelector('div')!
+      expect(parseFloat(getComputedStyle(body).paddingInlineStart)).toBeGreaterThan(0)
 
       applyTheme({ ...DEFAULT_THEME, mode: 'light' })
       await vi.waitUntil(() => !css().includes('invert(1)'))
+      expect(getComputedStyle(host).backgroundColor).toBe('rgba(0, 0, 0, 0)')
     })
 
     it('does not leak the app dark-mode --foreground into unstyled email text', async () => {
@@ -177,12 +180,27 @@ describe('DetailPage', () => {
       // landing on the black :host background and vanishing entirely -
       // confirmed live via DevTools on a real email before this was fixed
       // with an explicit, always-on `:host { color: #000 }` reset.
+      applyTheme({ ...DEFAULT_THEME, mode: 'dark' })
       screen = await renderDetail(makeThread(1))
       await vi.waitUntil(() => [...screen!.container.querySelectorAll('*')].some((el) => el.shadowRoot))
       const host = [...screen.container.querySelectorAll('*')].find((el) => el.shadowRoot) as HTMLElement
       await vi.waitUntil(() => host.shadowRoot!.querySelector('p') !== null)
       const unstyledText = host.shadowRoot!.querySelector('p')!
       expect(getComputedStyle(unstyledText).color).toBe('rgb(0, 0, 0)')
+    })
+
+    it('applies dark-mode text colors until a remote background is shown', async () => {
+      applyTheme({ ...DEFAULT_THEME, mode: 'dark' })
+      const thread = makeThread(1)
+      thread.messages[0]!.contentHtml = '<p data-email-bg style="background-image: url(https://cdn.example.com/a.png)">Hello</p>'
+      screen = await renderDetail(thread)
+      const body = () => [...screen!.container.querySelectorAll('*')]
+        .find((el) => el.shadowRoot)?.shadowRoot?.querySelector('p')
+      await vi.waitFor(() => expect(body()).toBeTruthy())
+      expect(getComputedStyle(body()!).filter).toBe('none')
+
+      await screen.getByRole('button', { name: 'Show images' }).click()
+      expect(getComputedStyle(body()!).filter).toContain('invert(1)')
     })
 
     // Background images are painted by the element itself, so the only thing

@@ -131,6 +131,7 @@ async function start() {
   // until the last one closes. One listener however many there are, or every
   // refresh was pushed twice.
   let openViews = 0
+  let toolbarPopups = 0
   async function pushRefreshToPopup(): Promise<void> {
     await popupMessager.sendMessage('refreshPopup', undefined)
   }
@@ -138,23 +139,24 @@ async function start() {
   // polling this often is cheap.
   const fastPoll = createFastPoll(() => stateManager.fetchThreads())
   let nextViewId = 0
-  browser.runtime.onConnect.addListener(async (port) => {
-    if (port.name === 'popup') {
-      if (openViews++ === 0) stateManager.on(pushRefreshToPopup)
-      // Before any await: the view posts its visibility as soon as it connects.
-      const viewId = String(nextViewId++)
-      port.onMessage.addListener((msg) => {
-        if (isVisibleMessage(msg)) fastPoll.setVisible(viewId, msg.visible)
-      })
-      port.onDisconnect.addListener(() => fastPoll.drop(viewId))
-      await debugLog('background: popup port connected')
-      port.onDisconnect.addListener(async function () {
-        await debugLog('background: popup port disconnected')
-        if (--openViews > 0) return
-        stateManager.off(pushRefreshToPopup)
-        stateManager.clearViewed()
-      })
-    }
+  browser.runtime.onConnect.addListener((port) => {
+    const isToolbarPopup = port.name === 'popup'
+    if (!isToolbarPopup && port.name !== 'mail-tab') return
+    if (isToolbarPopup) toolbarPopups++
+    if (openViews++ === 0) stateManager.on(pushRefreshToPopup)
+    const viewId = String(nextViewId++)
+    port.onMessage.addListener((msg) => {
+      if (isVisibleMessage(msg)) fastPoll.setVisible(viewId, msg.visible)
+    })
+    port.onDisconnect.addListener(() => {
+      fastPoll.drop(viewId)
+      if (--openViews === 0) stateManager.off(pushRefreshToPopup)
+      if (isToolbarPopup && --toolbarPopups === 0) {
+        void stateManager.clearViewed().catch((err) => debugLog('clearViewed: failed ->', err))
+      }
+      void debugLog('background: popup port disconnected')
+    })
+    void debugLog('background: popup port connected')
   })
   // notification listener
   stateManager.on(async () => {

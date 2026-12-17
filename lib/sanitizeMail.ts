@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import { EMAIL_BG_ATTR } from './emailBackground'
 import { blockCssUrls, isLocalUrl, isTracker, isTrackerUrl } from './mail/remoteContent'
 
 // Its own instance, so the hooks below apply to mail only.
@@ -114,6 +115,13 @@ purify.addHook('afterSanitizeAttributes', (node) => {
       node.setAttribute('style', result.css)
       hit = true
     }
+  }
+  // When the artwork is blocked, its text needs the regular dark-mode colors.
+  if (
+    hit && node instanceof HTMLElement && node.hasAttribute(EMAIL_BG_ATTR) && !node.getAttribute('background') &&
+    !node.style.backgroundImage.replaceAll('url("")', '').includes('url(')
+  ) {
+    node.removeAttribute(EMAIL_BG_ATTR)
   }
   // A dropped tracker isn't a loss worth telling the reader about.
   if (hit && !remote) current.blocked++
