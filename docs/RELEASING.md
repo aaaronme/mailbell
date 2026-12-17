@@ -52,6 +52,8 @@ The secret ships inside the extension, as it does for every installed app; Googl
 
 `.github/workflows/publish.yaml` runs after every successful Release, or by hand (**Actions → Publish to stores → Run workflow**, with a tag) to retry one. It uploads the release's zips with `wxt submit` and submits them for review; the stores still review each version before users get it. A store whose secrets aren't set is skipped with a warning, so it can be set up one store at a time.
 
+Select `chrome` or `firefox` under **Store to submit to** when only that store needs a retry. From the CLI, use `gh workflow run publish.yaml -f tag=v1.2.0 -f store=firefox` with the release tag and store you need.
+
 Set the secrets with `gh secret set <NAME> -R aaaronme/mailbell` (it prompts for the value, which keeps it out of your shell history).
 
 **Firefox**, after the first version is listed on AMO:

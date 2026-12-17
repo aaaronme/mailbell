@@ -13,6 +13,11 @@ on:
       tag:
         description: Release tag to publish, like v1.0.2
         required: true
+      store:
+        description: Store to submit to
+        type: choice
+        options: [both, chrome, firefox]
+        default: both
       dry_run:
         description: Only check the store logins, upload nothing
         type: boolean
@@ -28,6 +33,7 @@ jobs:
     env:
       # A tag push's workflow_run carries the tag as its head_branch.
       TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+      STORE: ${{ inputs.store || 'both' }}
       CHROME_API_VERSION: v2
       CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
       CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
@@ -53,15 +59,19 @@ jobs:
           export CHROME_SERVICE_ACCOUNT_PRIVATE_KEY="${CHROME_SERVICE_ACCOUNT_PRIVATE_KEY//\\n/$'\n'}"
           version="${TAG#v}"
           args=()
-          if [ -n "$CHROME_EXTENSION_ID" ] && [ -n "$CHROME_SERVICE_ACCOUNT_PRIVATE_KEY" ]; then
-            args+=(--chrome-zip ".output/mailbell-$version-chrome.zip")
-          else
-            echo "::warning::Chrome Web Store secrets not set, skipping Chrome"
+          if [ "$STORE" = both ] || [ "$STORE" = chrome ]; then
+            if [ -n "$CHROME_EXTENSION_ID" ] && [ -n "$CHROME_SERVICE_ACCOUNT_PRIVATE_KEY" ]; then
+              args+=(--chrome-zip ".output/mailbell-$version-chrome.zip")
+            else
+              echo "::warning::Chrome Web Store secrets not set, skipping Chrome"
+            fi
           fi
-          if [ -n "$FIREFOX_JWT_SECRET" ]; then
-            args+=(--firefox-zip ".output/mailbell-$version-firefox.zip" --firefox-sources-zip ".output/mailbell-$version-sources.zip")
-          else
-            echo "::warning::AMO secrets not set, skipping Firefox"
+          if [ "$STORE" = both ] || [ "$STORE" = firefox ]; then
+            if [ -n "$FIREFOX_JWT_SECRET" ]; then
+              args+=(--firefox-zip ".output/mailbell-$version-firefox.zip" --firefox-sources-zip ".output/mailbell-$version-sources.zip")
+            else
+              echo "::warning::AMO secrets not set, skipping Firefox"
+            fi
           fi
           if [ ${#args[@]} -gt 0 ]; then
             if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
